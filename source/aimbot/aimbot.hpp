@@ -28,6 +28,21 @@ inline std::atomic<float> g_fov        { 15.0f };  // grados
 inline std::atomic<float> g_speed      { 3.0f };   // mayor = mas lento (user pidio smooth lento)
 inline std::atomic<float> g_sensitivity{ 1.0f };
 
+// Velocity prediction (lead): aim al bone proyectado adelante en el tiempo
+// segun su velocidad world-space. Compensa snapshot staleness + tick latency
+// + render pipeline. 0 = off, 40ms matchea el pipeline real medido.
+inline std::atomic<float> g_leadMs     { 40.0f };
+
+// D-term del PID. Cuando el target cambia de direccion rapido, kp solo
+// arrastra. kd anticipa el cambio del error y elimina ese drag. 0 = off.
+inline std::atomic<float> g_kd         { 0.15f };
+
+// Visibility gate: skip enemies cuyo m_bSpotted == false. El server marca
+// spotted cuando algun miembro de nuestro team los ve, lo cual elimina la
+// mayoria de enemies-fantasma tras pared en engagements 1v1. Default off
+// para no cambiar el comportamiento historico sin opt-in.
+inline std::atomic<bool>  g_visCheck   { false };
+
 // Cicla el aim key entre opciones comunes. El heartbeat del ESP muestra cual
 // esta activo. Llamado desde menu.cpp con F11.
 void cycleAimKey();

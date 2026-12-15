@@ -23,13 +23,8 @@ struct Status {
 inline Status ensureRunning(const wchar_t* svcName, const wchar_t* sysPath) {
     Status st{};
 
-    DWORD attr = GetFileAttributesW(sysPath);
-    if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY)) {
-        st.code = StartResult::FileNotFound;
-        st.winError = GetLastError();
-        st.detail = sysPath;
-        return st;
-    }
+    const DWORD attr  = GetFileAttributesW(sysPath);
+    const bool  hasSys = (attr != INVALID_FILE_ATTRIBUTES) && !(attr & FILE_ATTRIBUTE_DIRECTORY);
 
     SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_ALL_ACCESS);
     if (!scm) {
@@ -39,6 +34,35 @@ inline Status ensureRunning(const wchar_t* svcName, const wchar_t* sysPath) {
     }
 
     SC_HANDLE svc = OpenServiceW(scm, svcName, SERVICE_ALL_ACCESS);
+
+    // Si el service ya existe y esta RUNNING, el .sys en disco es irrelevante:
+    // el driver vive en kernel memory y responde a IOCTLs. Caso tipico post
+    // antivirus-ate-the-file sin reboot.
+    if (svc) {
+        SERVICE_STATUS_PROCESS probe{};
+        DWORD probeBytes = 0;
+        if (QueryServiceStatusEx(svc, SC_STATUS_PROCESS_INFO,
+                                  reinterpret_cast<LPBYTE>(&probe), sizeof(probe),
+                                  &probeBytes)) {
+            if (probe.dwCurrentState == SERVICE_RUNNING) {
+                CloseServiceHandle(svc);
+                CloseServiceHandle(scm);
+                return st;  // Ok sin tocar el archivo
+            }
+        }
+    }
+
+    // A partir de aca sí necesitamos el .sys: para crear el service o para
+    // arrancarlo desde cero.
+    if (!hasSys) {
+        if (svc) CloseServiceHandle(svc);
+        CloseServiceHandle(scm);
+        st.code = StartResult::FileNotFound;
+        st.winError = GetLastError();
+        st.detail = sysPath;
+        return st;
+    }
+
     if (!svc) {
         svc = CreateServiceW(
             scm, svcName, svcName,

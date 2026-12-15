@@ -36,8 +36,10 @@ try {
         "source\cs2\snapshot.cpp",
         "source\esp\esp.cpp",
         "source\radar\radar.cpp",
+        "source\config\config.cpp",
         "source\aimbot\sigmadrift.cpp",
         "source\aimbot\aimbot.cpp",
+        "source\trigger\trigger.cpp",
         "source\menu_ui\menu_ui.cpp",
         "source\app\main.cpp",
         "menu\menu.cpp"

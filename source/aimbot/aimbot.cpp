@@ -54,6 +54,31 @@ clock::time_point g_boneRotateAt{};
 clock::time_point g_lockStarted{};
 bool              g_flickArmed   = false;
 
+// Estado para prediction (lead). g_prevBoneW es world pos del tick previo
+// del bone trackeado; g_boneVelFilt es el EMA del vel world-space.
+// g_prevBoneTs permite dt variable (soportar tick rate fluctuante).
+// g_prevBoneIdx e g_prevSnapStamp cubren dos edge cases:
+//   - bone rotation (Random cambia el target bone cada 500-750ms): si rotamos
+//     a un bone distinto, la "velocidad" es la delta entre dos bones distintos
+//     = nonsense → skip el update.
+//   - snapshot stale: aim corre a 100Hz, snapshot a 125Hz → algunos ticks
+//     leen el mismo frame y la vel sample sale 0 arrastrando el EMA abajo.
+//     Comparando Frame.stamp detectamos frames repetidos y skip.
+math::VEC3        g_prevBoneW{};
+math::VEC3        g_boneVelFilt{};
+clock::time_point g_prevBoneTs{};
+int               g_prevBoneIdx = -1;
+std::chrono::steady_clock::time_point g_prevSnapStamp{};
+
+// Estado para D-term del PID. prevErr es el error screen-space del tick
+// previo; valid=false fuerza D=0 en el primer tick post-reset.
+float g_prevErrX = 0.0f;
+float g_prevErrY = 0.0f;
+bool  g_prevErrValid = false;
+
+constexpr float kBoneVelAlpha    = 0.6f;    // EMA peso al sample nuevo
+constexpr float kBoneVelMaxUps   = 2000.0f; // u/s — anything mayor = teleport/respawn
+
 // RNG separado del sigmadrift — ese es sacred, no lo toques.
 std::uint32_t g_pickRng = 0xC0FFEEu;
 inline std::uint32_t pickXorshift() {
@@ -102,9 +127,14 @@ inline bool keyHeldNow(int vk) {
 }
 
 void resetLock() {
-    g_lockedPawn  = 0;
-    g_stickyTicks = 0;
-    g_flickArmed  = false;
+    g_lockedPawn    = 0;
+    g_stickyTicks   = 0;
+    g_flickArmed    = false;
+    g_prevBoneTs    = clock::time_point{};
+    g_boneVelFilt   = math::VEC3{};
+    g_prevBoneIdx   = -1;
+    g_prevSnapStamp = clock::time_point{};
+    g_prevErrValid  = false;
 }
 
 struct KeyOption {
@@ -205,12 +235,15 @@ void tick() {
     int   centerSnapIdx   = -1;
     float centerSnapScore = FLT_MAX;
 
+    const bool visCheck = g_visCheck.load(std::memory_order_relaxed);
+
     for (std::size_t i = 0; i < snap.players.size(); ++i) {
         const auto& p = snap.players[i];
         if (p.isLocal || p.pawn == 0)             continue;
         if (p.health <= 0 || p.health > 200)      continue;
         if (!p.bonesOk)                           continue;
         if (p.team == snap.localTeam)             continue;
+        if (visCheck && !p.spotted)               continue;
 
         const Choice choice = (p.pawn == g_lockedPawn) ? g_lockedBone : menuChoice;
         const int boneIdx   = resolveBoneIndex(choice);
@@ -285,7 +318,56 @@ void tick() {
     if (finalBoneIdx < 0 || finalBoneIdx >= static_cast<int>(cs2::schema::kBoneBulkCount))
         return;
 
-    const math::VEC3 boneW = chosen.bones[finalBoneIdx];
+    const bool       freshLock    = (chosen.pawn != prevLockedPawn);
+    const bool       boneSwitched = (finalBoneIdx != g_prevBoneIdx);
+    const bool       staleSnap    = (snap.stamp == g_prevSnapStamp);
+    const math::VEC3 rawBoneW     = chosen.bones[finalBoneIdx];
+
+    // ─── Velocity prediction (lead) ───────────────────────────────────────
+    // Estimamos vel del bone en world-space entre tick previo y actual,
+    // EMA-filteramos, clampeamos contra teleports/respawns, y pre-aimamos al
+    // punto donde el bone va a estar en leadMs. Compensa snapshot staleness
+    // + tick latency + render pipeline del juego.
+    //
+    // Guards:
+    //  - freshLock    : nuevo pawn → no hay prev valido.
+    //  - boneSwitched : Random rotamos bone → prev es de OTRO bone, delta nonsense.
+    //  - staleSnap    : aim tick vs snapshot tick, a veces leemos 2 veces el
+    //                   mismo frame; sample sale 0 y arrastra el EMA abajo.
+    math::VEC3 boneW = rawBoneW;
+    if (freshLock || boneSwitched || g_prevBoneTs.time_since_epoch().count() == 0) {
+        g_boneVelFilt = math::VEC3{};
+    } else if (!staleSnap) {
+        const float bdt = std::chrono::duration<float>(now - g_prevBoneTs).count();
+        if (bdt > 0.001f && bdt < 0.1f) {
+            const math::VEC3 rawVel{
+                (rawBoneW.x - g_prevBoneW.x) / bdt,
+                (rawBoneW.y - g_prevBoneW.y) / bdt,
+                (rawBoneW.z - g_prevBoneW.z) / bdt,
+            };
+            g_boneVelFilt.x = kBoneVelAlpha * rawVel.x + (1.0f - kBoneVelAlpha) * g_boneVelFilt.x;
+            g_boneVelFilt.y = kBoneVelAlpha * rawVel.y + (1.0f - kBoneVelAlpha) * g_boneVelFilt.y;
+            g_boneVelFilt.z = kBoneVelAlpha * rawVel.z + (1.0f - kBoneVelAlpha) * g_boneVelFilt.z;
+            if (std::fabs(g_boneVelFilt.x) > kBoneVelMaxUps) g_boneVelFilt.x = 0.0f;
+            if (std::fabs(g_boneVelFilt.y) > kBoneVelMaxUps) g_boneVelFilt.y = 0.0f;
+            if (std::fabs(g_boneVelFilt.z) > kBoneVelMaxUps) g_boneVelFilt.z = 0.0f;
+        }
+    }
+    // Aplicar lead usando la mejor estimacion actual (filtrada o cero).
+    const float leadSec = g_leadMs.load(std::memory_order_relaxed) * 0.001f;
+    boneW.x += g_boneVelFilt.x * leadSec;
+    boneW.y += g_boneVelFilt.y * leadSec;
+    boneW.z += g_boneVelFilt.z * leadSec;
+
+    // Solo refrescamos prev si el snapshot es nuevo — si no, la proxima dt
+    // seria contra el mismo bone que ya tenemos (0 movimiento = 0 vel).
+    if (!staleSnap) {
+        g_prevBoneW     = rawBoneW;
+        g_prevBoneTs    = now;
+        g_prevSnapStamp = snap.stamp;
+    }
+    g_prevBoneIdx = finalBoneIdx;
+
     math::VEC2 targetSp{};
     if (!math::worldToScreen(snap.viewMatrix, boneW,
                               static_cast<float>(sw), static_cast<float>(sh), targetSp))
@@ -295,7 +377,7 @@ void tick() {
     const float errY         = targetSp.y - cy;
     const float distToTarget = std::sqrt(errX * errX + errY * errY);
 
-    if (chosen.pawn != prevLockedPawn) {
+    if (freshLock) {
         g_lockStarted = now;
         g_flickArmed  = (distToTarget > kFlickDistPx);
     }
@@ -320,8 +402,22 @@ void tick() {
         }
     }
 
-    float moveX = errX * kpEff;
-    float moveY = errY * kpEff;
+    // ─── PID: P + D ───────────────────────────────────────────────────────
+    // D anticipa el cambio del error (velocidad del error) — critico contra
+    // targets strafeando. Desactivado durante flick-tracking porque el salto
+    // de error en los primeros 50ms generaria un spike que over-corrige.
+    float dX = 0.0f, dY = 0.0f;
+    if (g_prevErrValid && !freshLock && !g_flickArmed) {
+        dX = errX - g_prevErrX;
+        dY = errY - g_prevErrY;
+    }
+    g_prevErrX     = errX;
+    g_prevErrY     = errY;
+    g_prevErrValid = true;
+
+    const float kd = g_kd.load(std::memory_order_relaxed);
+    float moveX = errX * kpEff + dX * kd;
+    float moveY = errY * kpEff + dY * kd;
 
     const float mag = std::sqrt(moveX * moveX + moveY * moveY);
     if (mag > kMaxMovePerFrame) {

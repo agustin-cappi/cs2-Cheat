@@ -8,6 +8,7 @@
 #include <thread>
 
 #include "../aimbot/aimbot.hpp"
+#include "../config/config.hpp"
 #include "../cs2/schema.hpp"
 #include "../cs2/snapshot.hpp"
 #include "../debug/debug.hpp"
@@ -18,6 +19,7 @@
 #include "../overlay/overlay.hpp"
 #include "../radar/radar.hpp"
 #include "../splash/splash.hpp"
+#include "../trigger/trigger.hpp"
 #include "../../menu/menu.hpp"
 
 #pragma comment(lib, "shcore")
@@ -56,6 +58,7 @@ bool waitForProcess(const wchar_t* name, DWORD& outPid) {
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     debug::init();
+    config::load();
 
     const std::wstring exeDir = exeDirectory();
     std::printf("[main] exe dir: %ls\n", exeDir.c_str());
@@ -119,6 +122,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     }
 
     aimbot::init();
+    trigger::init();
 
     splash::finishOk(L"ESP activo. INS menú | F9 aim | END salir", 1500);
 
@@ -129,12 +133,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
 
         menu::handleKeys();
         aimbot::tick();
+        trigger::tick();
         menu_ui::tick();
+        config::tick();
 
         next += std::chrono::milliseconds(10);
         std::this_thread::sleep_until(next);
     }
 
+    config::saveNow();
+    trigger::reset();
     menu_ui::shutdown();
     aimbot::reset();
     overlay::g_overlay.stop();

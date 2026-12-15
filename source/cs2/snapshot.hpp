@@ -27,6 +27,7 @@ struct Player {
     std::uint8_t  lifeState  = 0;
     bool          dormant    = false;
     bool          isLocal    = false;
+    bool          spotted    = false;  // engine 'm_bSpotted' — someone on team can see him
     std::string   name;
     std::array<math::VEC3, schema::kBoneBulkCount> bones{};
     bool          bonesOk    = false;

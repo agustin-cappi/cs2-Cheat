@@ -14,8 +14,10 @@
 #include "WebView2.h"
 
 #include "../aimbot/aimbot.hpp"
+#include "../config/config.hpp"
 #include "../esp/esp.hpp"
 #include "../radar/radar.hpp"
+#include "../trigger/trigger.hpp"
 
 #pragma comment(lib, "ole32.lib")
 
@@ -70,54 +72,19 @@ std::string wideToUtf8(const wchar_t* s) {
 // key es dot-path (esp.boxes, aim.fov). val es "0"/"1" para bool, "<int>" o
 // "<float>" numerico.
 
-bool parseBool(std::string_view s) { return !s.empty() && s[0] == '1'; }
-
 void applyCommand(std::string_view op, std::string_view key, std::string_view val) {
     if (op == "set") {
-        // ESP
-        if (key == "esp.enabled")   esp::g_enabled.store(parseBool(val));
-        else if (key == "esp.boxes")     esp::g_drawBoxes.store(parseBool(val));
-        else if (key == "esp.hpBar")     esp::g_drawHpBar.store(parseBool(val));
-        else if (key == "esp.name")      esp::g_drawName.store(parseBool(val));
-        else if (key == "esp.snaplines") esp::g_drawSnaplines.store(parseBool(val));
-        else if (key == "esp.bones")     esp::g_drawBones.store(parseBool(val));
-        else if (key == "esp.boneDots")  esp::g_drawBoneDots.store(parseBool(val));
-        else if (key == "esp.teamCheck") esp::g_teamCheck.store(parseBool(val));
-        // AIM
-        else if (key == "aim.enabled")   aimbot::g_enabled.store(parseBool(val));
-        else if (key == "aim.hitbox") {
-            std::string tmp(val);
-            aimbot::g_hitbox.store(std::atoi(tmp.c_str()));
-        }
-        else if (key == "aim.aimKey") {
-            std::string tmp(val);
-            aimbot::g_aimKey.store(std::atoi(tmp.c_str()));
-        }
-        else if (key == "aim.fov") {
-            std::string tmp(val);
-            aimbot::g_fov.store(static_cast<float>(std::atof(tmp.c_str())));
-        }
-        else if (key == "aim.speed") {
-            std::string tmp(val);
-            aimbot::g_speed.store(static_cast<float>(std::atof(tmp.c_str())));
-        }
-        else if (key == "aim.sens") {
-            std::string tmp(val);
-            aimbot::g_sensitivity.store(static_cast<float>(std::atof(tmp.c_str())));
-        }
-        // RADAR
-        else if (key == "radar.enabled") radar::g_enabled.store(parseBool(val));
-        else if (key == "radar.rotate")  radar::g_rotate.store(parseBool(val));
-        else if (key == "radar.range") {
-            std::string tmp(val);
-            radar::g_range.store(static_cast<float>(std::atof(tmp.c_str())));
-        }
-        else {
+        if (!config::applySet(key, val)) {
             std::printf("[menu_ui] unknown key '%.*s'\n",
                         static_cast<int>(key.size()), key.data());
+            return;
         }
+        config::markDirty();
     } else if (op == "cycle") {
-        if (key == "aimKey") aimbot::cycleAimKey();
+        if (key == "aimKey") {
+            aimbot::cycleAimKey();
+            config::markDirty();
+        }
     } else if (op == "ready") {
         // handled in caller
     } else {
@@ -158,11 +125,14 @@ void dispatchMessage(const std::wstring& wmsg) {
 void pushCurrentState() {
     if (!g_webview) return;
 
-    char buf[1536];
+    char buf[2048];
     const int fov    = static_cast<int>(aimbot::g_fov.load() * 10);
     const int speed  = static_cast<int>(aimbot::g_speed.load() * 10);
     const int sens   = static_cast<int>(aimbot::g_sensitivity.load() * 100);
+    const int lead   = static_cast<int>(aimbot::g_leadMs.load());
+    const int kd     = static_cast<int>(aimbot::g_kd.load() * 100);
     const int rrange = static_cast<int>(radar::g_range.load());
+    const int ttol   = static_cast<int>(trigger::g_toleranceP.load() * 10);
 
     // Hand-built JSON — chico, sin libs. Floats con 1-2 decimales via /10 o /100.
     std::snprintf(buf, sizeof(buf),
@@ -171,10 +141,15 @@ void pushCurrentState() {
         "enabled:%d,boxes:%d,hpBar:%d,name:%d,snaplines:%d,bones:%d,boneDots:%d,teamCheck:%d"
         "},"
         "aim:{"
-        "enabled:%d,hitbox:%d,aimKey:%d,fov:%d.%d,speed:%d.%d,sens:%d.%02d"
+        "enabled:%d,hitbox:%d,aimKey:%d,fov:%d.%d,speed:%d.%d,sens:%d.%02d,"
+        "leadMs:%d,kd:0.%02d,visCheck:%d"
         "},"
         "radar:{"
         "enabled:%d,rotate:%d,range:%d"
+        "},"
+        "trig:{"
+        "enabled:%d,key:%d,hitbox:%d,tolerance:%d.%d,"
+        "reactionMs:%d,burstMs:%d,cooldownMs:%d,visCheck:%d"
         "}"
         "});",
         esp::g_enabled.load()     ? 1 : 0,
@@ -191,9 +166,20 @@ void pushCurrentState() {
         fov / 10, fov % 10,
         speed / 10, speed % 10,
         sens / 100, sens % 100,
+        lead,
+        kd,
+        aimbot::g_visCheck.load() ? 1 : 0,
         radar::g_enabled.load() ? 1 : 0,
         radar::g_rotate.load()  ? 1 : 0,
-        rrange
+        rrange,
+        trigger::g_enabled.load() ? 1 : 0,
+        trigger::g_triggerKey.load(),
+        trigger::g_hitbox.load(),
+        ttol / 10, ttol % 10,
+        trigger::g_reactionMs.load(),
+        trigger::g_burstMs.load(),
+        trigger::g_cooldownMs.load(),
+        trigger::g_visCheck.load() ? 1 : 0
     );
 
     const std::wstring wjs = utf8ToWide(buf);

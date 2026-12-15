@@ -165,6 +165,13 @@ void walkerMain() {
             if (p.isLocal) frame.localOrigin = p.origin;
             p.name       = ent::readPlayerName(ctrl);
 
+            // Visibility: EntitySpottedState dentro del pawn. m_bSpotted = true
+            // cuando el server considera que algun miembro de nuestro team lo ve.
+            // No 100% preciso al "YO lo veo" pero elimina enemies-fantasma tras
+            // pared en escenarios 1v1 y la gran mayoria de cases prácticos.
+            p.spotted = memory::g_process.read<bool>(
+                pawn + schema::CCSPlayerPawn::m_entitySpottedState + schema::EntitySpottedState::m_bSpotted);
+
             // Bones: si el offset ya esta cached, leer directo. Si no, el
             // primer player del tick paga el autodiscover.
             {

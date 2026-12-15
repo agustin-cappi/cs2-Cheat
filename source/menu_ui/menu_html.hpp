@@ -365,6 +365,7 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
         <div class="nav">
           <div class="nav-item active" data-page="esp">ESP</div>
           <div class="nav-item" data-page="aim">AIMBOT</div>
+          <div class="nav-item" data-page="trigger">TRIGGER</div>
           <div class="nav-item" data-page="radar">RADAR</div>
           <div class="nav-item" data-page="status">STATUS</div>
         </div>
@@ -460,6 +461,13 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
               </div>
               <select id="aim-key"></select>
             </div>
+            <div class="row">
+              <div class="label-wrap">
+                <span class="label">Visibility Check</span>
+                <span class="hint">Skip enemies not visible to the team (m_bSpotted)</span>
+              </div>
+              <div class="tgl" data-key="aim.visCheck"></div>
+            </div>
           </div>
 
           <div class="panel">
@@ -503,6 +511,105 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
               </div>
               <input type="range" min="0.1" max="3" step="0.05" data-key="aim.sens">
               <span class="val" data-val-for="aim.sens">1.0</span>
+            </div>
+            <div class="slider-row">
+              <div class="label-wrap">
+                <span class="label">Prediction (lead)</span>
+                <span class="hint">Aim at bone + vel * leadMs (compensates latency)</span>
+              </div>
+              <input type="range" min="0" max="80" step="1" data-key="aim.leadMs">
+              <span class="val" data-val-for="aim.leadMs">25</span>
+            </div>
+            <div class="slider-row">
+              <div class="label-wrap">
+                <span class="label">D-term (anti-drag)</span>
+                <span class="hint">Derivative gain — kills tracking lag on strafing</span>
+              </div>
+              <input type="range" min="0" max="0.5" step="0.01" data-key="aim.kd">
+              <span class="val" data-val-for="aim.kd">0.15</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- TRIGGER PAGE -->
+        <section class="page" data-page="trigger">
+          <div class="section-title">Trigger-bot</div>
+          <div class="section-subtitle">Auto-fire when crosshair on-target &mdash; driver kernel click</div>
+
+          <div class="panel">
+            <div class="panel-label">// MASTER</div>
+            <div class="row">
+              <div class="label-wrap">
+                <span class="label">Trigger Enabled</span>
+                <span class="hint">Hold trigger key to engage</span>
+              </div>
+              <div class="tgl" data-key="trig.enabled"></div>
+            </div>
+            <div class="row">
+              <div class="label-wrap">
+                <span class="label">Trigger Key</span>
+                <span class="hint">Hold to activate auto-fire</span>
+              </div>
+              <select id="trig-key"></select>
+            </div>
+            <div class="row">
+              <div class="label-wrap">
+                <span class="label">Visibility Check</span>
+                <span class="hint">Don't fire at enemies not visible to the team</span>
+              </div>
+              <div class="tgl" data-key="trig.visCheck"></div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-label">// TARGET</div>
+            <div class="row">
+              <div class="label-wrap">
+                <span class="label">Hitbox</span>
+                <span class="hint">Any = fires when head/chest/pelvis on crosshair</span>
+              </div>
+              <div class="seg" id="trig-hitbox">
+                <div class="seg-opt" data-val="0">Head</div>
+                <div class="seg-opt" data-val="1">Chest</div>
+                <div class="seg-opt" data-val="2">Pelvis</div>
+                <div class="seg-opt" data-val="3">Any</div>
+              </div>
+            </div>
+            <div class="slider-row">
+              <div class="label-wrap">
+                <span class="label">Crosshair Tolerance</span>
+                <span class="hint">Max distance in px from bone to crosshair</span>
+              </div>
+              <input type="range" min="1" max="20" step="0.5" data-key="trig.tolerance">
+              <span class="val" data-val-for="trig.tolerance">5.0</span>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-label">// TIMING</div>
+            <div class="slider-row">
+              <div class="label-wrap">
+                <span class="label">Reaction Delay</span>
+                <span class="hint">ms between seeing target and firing (0 = instant)</span>
+              </div>
+              <input type="range" min="0" max="200" step="5" data-key="trig.reactionMs">
+              <span class="val" data-val-for="trig.reactionMs">40</span>
+            </div>
+            <div class="slider-row">
+              <div class="label-wrap">
+                <span class="label">Burst Length</span>
+                <span class="hint">ms the click stays pressed</span>
+              </div>
+              <input type="range" min="20" max="300" step="10" data-key="trig.burstMs">
+              <span class="val" data-val-for="trig.burstMs">80</span>
+            </div>
+            <div class="slider-row">
+              <div class="label-wrap">
+                <span class="label">Cooldown</span>
+                <span class="hint">ms between shots (recoil recovery)</span>
+              </div>
+              <input type="range" min="0" max="500" step="10" data-key="trig.cooldownMs">
+              <span class="val" data-val-for="trig.cooldownMs">150</span>
             </div>
           </div>
         </section>
@@ -586,6 +693,15 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
     { vk: 0x01, name: "LMB" },
     { vk: 0x10, name: "Shift" },
     { vk: 0x12, name: "Alt" },
+    { vk: 0x43, name: "C" },
+    { vk: 0x58, name: "X" }
+  ];
+  // Tabla de trigger keys (debe matchear kTriggerKeys en trigger.cpp).
+  const TRIG_KEYS = [
+    { vk: 0x05, name: "Mouse4" },
+    { vk: 0x06, name: "Mouse5" },
+    { vk: 0x12, name: "Alt" },
+    { vk: 0x10, name: "Shift" },
     { vk: 0x43, name: "C" },
     { vk: 0x58, name: "X" }
   ];
@@ -713,6 +829,27 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
     setKey("aim.aimKey", parseInt(aimKeySel.value, 10));
   });
 
+  // ----- Trigger key select -----
+  const trigKeySel = document.getElementById("trig-key");
+  TRIG_KEYS.forEach(k => {
+    const op = document.createElement("option");
+    op.value = String(k.vk);
+    op.textContent = k.name;
+    trigKeySel.appendChild(op);
+  });
+  trigKeySel.addEventListener("change", () => {
+    setKey("trig.key", parseInt(trigKeySel.value, 10));
+  });
+
+  // ----- Trigger hitbox segmented -----
+  const trigSegOpts = document.querySelectorAll("#trig-hitbox .seg-opt");
+  trigSegOpts.forEach(o => {
+    o.addEventListener("click", () => {
+      trigSegOpts.forEach(x => x.classList.toggle("active", x === o));
+      setKey("trig.hitbox", parseInt(o.dataset.val, 10));
+    });
+  });
+
   // ----- Sliders -----
   const sliders = document.querySelectorAll('input[type=range]');
   // Keys que afectan riesgo de deteccion (auto-Custom al tocarlos).
@@ -746,8 +883,11 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
       "esp.boneDots":  st.esp && st.esp.boneDots,
       "esp.teamCheck": st.esp && st.esp.teamCheck,
       "aim.enabled":   st.aim && st.aim.enabled,
+      "aim.visCheck":  st.aim && st.aim.visCheck,
       "radar.enabled": st.radar && st.radar.enabled,
-      "radar.rotate":  st.radar && st.radar.rotate
+      "radar.rotate":  st.radar && st.radar.rotate,
+      "trig.enabled":  st.trig && st.trig.enabled,
+      "trig.visCheck": st.trig && st.trig.visCheck
     };
     document.querySelectorAll(".tgl").forEach(t => {
       const k = t.dataset.key;
@@ -764,12 +904,28 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
       aimKeySel.value = String(st.aim.aimKey);
     }
 
+    // Trigger hitbox
+    if (st.trig && typeof st.trig.hitbox === "number") {
+      trigSegOpts.forEach(o => o.classList.toggle("active",
+        parseInt(o.dataset.val, 10) === st.trig.hitbox));
+    }
+    // Trigger key
+    if (st.trig && typeof st.trig.key === "number") {
+      trigKeySel.value = String(st.trig.key);
+    }
+
     // Sliders
     const sl = {
-      "aim.fov":    st.aim && st.aim.fov,
-      "aim.speed":  st.aim && st.aim.speed,
-      "aim.sens":   st.aim && st.aim.sens,
-      "radar.range": st.radar && st.radar.range
+      "aim.fov":          st.aim && st.aim.fov,
+      "aim.speed":        st.aim && st.aim.speed,
+      "aim.sens":         st.aim && st.aim.sens,
+      "aim.leadMs":       st.aim && st.aim.leadMs,
+      "aim.kd":           st.aim && st.aim.kd,
+      "radar.range":      st.radar && st.radar.range,
+      "trig.tolerance":   st.trig && st.trig.tolerance,
+      "trig.reactionMs":  st.trig && st.trig.reactionMs,
+      "trig.burstMs":     st.trig && st.trig.burstMs,
+      "trig.cooldownMs":  st.trig && st.trig.cooldownMs
     };
     sliders.forEach(s => {
       const k = s.dataset.key;

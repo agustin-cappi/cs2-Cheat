@@ -4,6 +4,7 @@
 #include <atomic>
 
 #include "../source/aimbot/aimbot.hpp"
+#include "../source/config/config.hpp"
 #include "../source/debug/debug.hpp"
 #include "../source/esp/esp.hpp"
 #include "../source/menu_ui/menu_ui.hpp"
@@ -23,6 +24,7 @@ bool edgeDown() {
 
 void toggle(std::atomic<bool>& flag) {
     flag.store(!flag.load(std::memory_order_relaxed), std::memory_order_relaxed);
+    config::markDirty();
 }
 
 } // namespace
@@ -43,9 +45,13 @@ void handleKeys() {
     if (edgeDown<VK_F10>()) {
         int cur = aimbot::g_hitbox.load();
         aimbot::g_hitbox.store((cur + 1) % 4);
+        config::markDirty();
     }
     // F11 — ciclar aim key: Mouse5 → Mouse4 → RMB → LMB → Shift → Alt → C → X
-    if (edgeDown<VK_F11>()) aimbot::cycleAimKey();
+    if (edgeDown<VK_F11>()) {
+        aimbot::cycleAimKey();
+        config::markDirty();
+    }
 
     // INS — toggle menu WebView2 (Cyberpunk UI)
     if (edgeDown<VK_INSERT>()) menu_ui::toggle();

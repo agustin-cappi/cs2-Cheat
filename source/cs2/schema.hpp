@@ -171,6 +171,13 @@ namespace CCSPlayerPawn {
     constexpr std::ptrdiff_t m_bIsScoped             = 0x1ED0;
     constexpr std::ptrdiff_t m_bIsDefusing           = 0x1ED2;
     constexpr std::ptrdiff_t m_iIDEntIndex           = 0x370C;
+    constexpr std::ptrdiff_t m_entitySpottedState    = 0x1EB8;  // EntitySpottedState_t
+}
+
+// EntitySpottedState_t embedded en pawn+0x1EB8.
+namespace EntitySpottedState {
+    constexpr std::ptrdiff_t m_bSpotted              = 0x8;  // bool
+    constexpr std::ptrdiff_t m_bSpottedByMask        = 0xC;  // uint32[2]
 }
 
 // CBasePlayerController.
