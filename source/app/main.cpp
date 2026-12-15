@@ -21,16 +21,13 @@
 #include "../splash/splash.hpp"
 #include "../trigger/trigger.hpp"
 #include "../../menu/menu.hpp"
+#include <sk.hxx>
 
 #pragma comment(lib, "shcore")
 #pragma comment(lib, "shlwapi")
 #pragma comment(lib, "advapi32")
 
 namespace {
-
-constexpr wchar_t kProcessName[] = L"cs2.exe";
-constexpr wchar_t kServiceName[] = L"WinNotify";
-constexpr wchar_t kDriverFile[]  = L"WinNotify.sys";
 
 void paintBridge(const overlay::Context& ctx) {
     esp::paint(ctx);
@@ -60,6 +57,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     debug::init();
     config::load();
 
+    // Strings sensibles descencriptadas una vez al startup — en el binario
+    // viven XOR'd, aqui las resolvemos en wstrings locales para toda la run.
+    const std::wstring kProcessName = skCryptW(L"cs2.exe").decrypt();
+    const std::wstring kServiceName = skCryptW(L"WinNotify").decrypt();
+    const std::wstring kDriverFile  = skCryptW(L"WinNotify.sys").decrypt();
+
     const std::wstring exeDir = exeDirectory();
     std::printf("[main] exe dir: %ls\n", exeDir.c_str());
 
@@ -69,7 +72,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     const std::wstring sysPath = exeDir + L"\\" + kDriverFile;
     std::printf("[main] driver .sys: %ls\n", sysPath.c_str());
 
-    driverloader::Status dr = driverloader::ensureRunning(kServiceName, sysPath.c_str());
+    driverloader::Status dr = driverloader::ensureRunning(kServiceName.c_str(), sysPath.c_str());
     if (dr.code != driverloader::StartResult::Ok) {
         std::printf("[loader] FAIL code=%d win=%lu\n", (int)dr.code, dr.winError);
         splash::finishError(driverloader::errorMessage(dr).c_str());
@@ -80,23 +83,23 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     splash::setStatus(L"Conectando con el driver...");
     if (!memory::g_process.init()) {
         splash::finishError(L"No puedo abrir \\\\.\\WinNotify. Driver cargado pero sin device.");
-        driverloader::stopService(kServiceName);
+        driverloader::stopService(kServiceName.c_str());
         return 2;
     }
 
     splash::setStatus(L"Esperando Counter-Strike 2...");
     DWORD pid = 0;
-    if (!waitForProcess(kProcessName, pid)) {
+    if (!waitForProcess(kProcessName.c_str(), pid)) {
         splash::close();
-        driverloader::stopService(kServiceName);
+        driverloader::stopService(kServiceName.c_str());
         return 0;
     }
 
     splash::setStatus(L"Attach al proceso...");
-    if (!memory::g_process.attach(kProcessName)) {
+    if (!memory::g_process.attach(kProcessName.c_str())) {
         std::printf("[main] attach FAIL pid=%lu\n", pid);
         splash::finishError(L"Attach a cs2.exe fallo.");
-        driverloader::stopService(kServiceName);
+        driverloader::stopService(kServiceName.c_str());
         return 3;
     }
     std::printf("[main] attached pid=%lu exeBase=0x%016llX cr3=0x%016llX\n",
@@ -108,7 +111,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     if (!cs2::snap::start()) {
         splash::finishError(L"Snapshot start fallo.");
         wn::close();
-        driverloader::stopService(kServiceName);
+        driverloader::stopService(kServiceName.c_str());
         return 4;
     }
 
@@ -117,7 +120,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
         splash::finishError(L"Overlay start fallo.");
         cs2::snap::stop();
         wn::close();
-        driverloader::stopService(kServiceName);
+        driverloader::stopService(kServiceName.c_str());
         return 5;
     }
 
@@ -129,7 +132,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     auto next = std::chrono::steady_clock::now();
     while (true) {
         if (GetAsyncKeyState(VK_END) & 0x8000) break;
-        if (!km::find_process(kProcessName)) break;
+        if (!km::find_process(kProcessName.c_str())) break;
 
         menu::handleKeys();
         aimbot::tick();
@@ -148,6 +151,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     overlay::g_overlay.stop();
     cs2::snap::stop();
     wn::close();
-    driverloader::stopService(kServiceName);
+    driverloader::stopService(kServiceName.c_str());
     return 0;
 }

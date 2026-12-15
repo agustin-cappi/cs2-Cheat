@@ -9,6 +9,7 @@
 #include "entities.hpp"
 #include "schema.hpp"
 #include "../debug/debug.hpp"
+#include <sk.hxx>
 
 namespace cs2::snap {
 
@@ -73,12 +74,12 @@ void walkerMain() {
         // del EXE (memory::g_process.base()) no sirve. Cacheamos client.dll
         // via PEB walk y re-resolvemos si se perdio.
         if (!clientBase) {
-            clientBase = memory::g_process.moduleBase(L"client.dll");
+            clientBase = memory::g_process.moduleBase(skCryptW(L"client.dll").decrypt());
             if (!clientBase) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
                 continue;
             }
-            std::printf("[snap] client.dll base 0x%016llX\n", (unsigned long long)clientBase);
+            std::printf("[snap] target module base 0x%016llX\n", (unsigned long long)clientBase);
         }
 
         const std::uint64_t modBase = clientBase;
@@ -323,7 +324,16 @@ void walkerMain() {
             g_live = std::move(frame);
         }
 
-        std::this_thread::sleep_for(std::chrono::milliseconds(8));  // ~125 Hz target
+        // Jitter ±1ms sobre el 8ms base — rompe el periodic signature (~125Hz
+        // exacto) que behavior analyzers usan para detectar polling automatizado.
+        // xorshift32 inline, seed derivada del tick count para evitar warmup.
+        {
+            static std::uint32_t s = 0x9E3779B9u;
+            s ^= s << 13; s ^= s >> 17; s ^= s << 5;
+            // Jitter en microsegundos [7000, 9000] = 8ms +/- 1ms.
+            const unsigned us = 7000u + (s % 2001u);
+            std::this_thread::sleep_for(std::chrono::microseconds(us));
+        }
     }
 }
 

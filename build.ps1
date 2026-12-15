@@ -73,7 +73,11 @@ try {
     if ($Config -eq "Debug") {
         $flags += @("-g", "-O0", "-DCS2_HV_DEBUG", "-Wl,--subsystem,console")
     } else {
-        $flags += @("-O2", "-DNDEBUG", "-Wl,--subsystem,windows")
+        # -Wl,-s: strip symbols a nivel linker — quita los nombres mangled de C++
+        # visibles con `strings cs2_cheat.exe`. -fvisibility=hidden evita exportar
+        # nada fuera del binario (reduce aun mas el surface).
+        $flags += @("-O2", "-DNDEBUG", "-Wl,--subsystem,windows",
+                    "-Wl,-s", "-fvisibility=hidden")
     }
 
     Write-Host "[build] config $Config  output $exePath" -ForegroundColor Cyan

@@ -20,7 +20,7 @@ bool open() {
     g_dev = pCreateFileA(WN_DEVICE, GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (g_dev == INVALID_HANDLE_VALUE) {
-        std::fprintf(stderr, "[wn] CreateFileA(\\\\.\\WinNotify) err=%lu\n", GetLastError());
+        std::fprintf(stderr, "[wn] CreateFile failed err=%lu\n", GetLastError());
         return false;
     }
     return true;
