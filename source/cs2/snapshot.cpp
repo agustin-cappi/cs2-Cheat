@@ -1,0 +1,349 @@
+#include "snapshot.hpp"
+
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <thread>
+#include <unordered_map>
+
+#include "entities.hpp"
+#include "schema.hpp"
+#include "../debug/debug.hpp"
+
+namespace cs2::snap {
+
+namespace {
+
+std::mutex          g_mutex;
+Frame               g_live{};
+std::atomic<bool>   g_running{false};
+std::thread         g_walkerThread;
+std::thread         g_vmThread;
+
+// Bone array offset dentro del scene node — autodescubierto una vez, cached.
+// 0 = aun no probado. Rate-limited a 1 player por tick mientras no esta cached.
+std::atomic<std::ptrdiff_t> g_boneArrayOffset{0};
+
+// ViewMatrix double buffer.
+std::atomic<int>      g_vmIdx{0};
+math::VMatrix         g_vmBuf[2]{};
+
+struct PrevState { math::VEC3 origin; std::chrono::steady_clock::time_point stamp; };
+std::unordered_map<std::uint64_t, PrevState> g_prevMap;
+
+bool isPlayerClass(const std::string& designerName) {
+    // Clases de interés: controllers + pawns humanos.
+    return designerName == "cs_player_controller" ||
+           designerName == "ccsplayercontroller" ||
+           designerName == "CCSPlayerController" ||
+           designerName == "C_CSPlayerPawn" ||
+           designerName == "C_CSPlayerPawnBase";
+}
+
+bool isControllerClass(const std::string& designerName) {
+    return designerName == "cs_player_controller" ||
+           designerName == "ccsplayercontroller" ||
+           designerName == "CCSPlayerController";
+}
+
+void vmPollMain() {
+    while (g_running.load(std::memory_order_relaxed)) {
+        if (schema::g_globals.viewMatrix) {
+            math::VMatrix tmp{};
+            memory::g_process.readBytes(schema::g_globals.viewMatrix, &tmp, sizeof(tmp));
+            const int next = g_vmIdx.load(std::memory_order_relaxed) ^ 1;
+            g_vmBuf[next] = tmp;
+            g_vmIdx.store(next, std::memory_order_release);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+}
+
+void walkerMain() {
+    using clock = std::chrono::steady_clock;
+    auto lastHzStamp = clock::now();
+    auto lastDbgStamp = clock::now();
+    std::uint32_t ticks = 0;
+    std::uint64_t clientBase = 0;
+
+    while (g_running.load(std::memory_order_relaxed)) {
+        const auto tickStart = clock::now();
+
+        // Offsets del dump son rel-to-client.dll, NO rel-to-cs2.exe. La base
+        // del EXE (memory::g_process.base()) no sirve. Cacheamos client.dll
+        // via PEB walk y re-resolvemos si se perdio.
+        if (!clientBase) {
+            clientBase = memory::g_process.moduleBase(L"client.dll");
+            if (!clientBase) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                continue;
+            }
+            std::printf("[snap] client.dll base 0x%016llX\n", (unsigned long long)clientBase);
+        }
+
+        const std::uint64_t modBase = clientBase;
+
+        // dwEntityList == dwGameEntitySystem (mismo offset); el valor almacenado
+        // es ptr al CGameEntitySystem, no la address. Una sola deref sirve para
+        // los dos usos (walker array y highestEntityIndex).
+        schema::g_globals.entityList            = memory::g_process.read<std::uint64_t>(modBase + schema::client::dwEntityList);
+        schema::g_globals.gameEntitySystem      = schema::g_globals.entityList;
+        schema::g_globals.viewMatrix            = modBase + schema::client::dwViewMatrix;
+        schema::g_globals.localPlayerController = memory::g_process.read<std::uint64_t>(modBase + schema::client::dwLocalPlayerController);
+        schema::g_globals.localPlayerPawn       = memory::g_process.read<std::uint64_t>(modBase + schema::client::dwLocalPlayerPawn);
+        schema::g_globals.viewAngles            = modBase + schema::client::dwViewAngles;
+        schema::g_globals.globalVars            = memory::g_process.read<std::uint64_t>(modBase + schema::client::dwGlobalVars);
+        schema::g_globals.gameRules             = memory::g_process.read<std::uint64_t>(modBase + schema::client::dwGameRules);
+
+        Frame frame{};
+        frame.stamp           = tickStart;
+        frame.localController = schema::g_globals.localPlayerController;
+        frame.localPawn       = schema::g_globals.localPlayerPawn;
+
+        if (frame.localController) {
+            frame.localTeam = ent::teamOf(frame.localController);
+        }
+
+        // Yaw del local para rotacion del radar. viewAngles es QAngle:
+        // float[3] = {pitch, yaw, roll}; yaw esta en offset +4.
+        if (schema::g_globals.viewAngles) {
+            frame.localYawDeg = memory::g_process.read<float>(schema::g_globals.viewAngles + 4);
+        }
+        // localOrigin se setea mas abajo cuando el walker encuentra el pawn
+        // del local (isLocal == true).
+
+        const std::uint32_t highestIdx =
+            memory::g_process.read<std::uint32_t>(schema::g_globals.gameEntitySystem + schema::client::dwHighestEntityIndexOfs);
+        frame.walkedSlots = highestIdx;
+
+        const std::uint32_t walkCap = std::min<std::uint32_t>(highestIdx + 1, 64u);
+        std::vector<std::uint64_t> controllers;
+        controllers.reserve(walkCap);
+
+        for (std::uint32_t idx = 1; idx < walkCap; ++idx) {
+            const std::uint64_t entity = ent::resolveEntity(idx);
+            if (!entity) continue;
+
+            const std::string cls = ent::readDesignerName(entity);
+            if (!isControllerClass(cls)) continue;
+            controllers.push_back(entity);
+        }
+
+        for (std::uint64_t ctrl : controllers) {
+            const std::uint32_t pawnHandle = ent::pawnHandleOf(ctrl);
+            if (!schema::handleValid(pawnHandle)) continue;
+
+            const std::uint64_t pawn = ent::resolveEntity(schema::handleIndex(pawnHandle));
+            if (!pawn) continue;
+
+            const std::uint8_t team = ent::teamOf(pawn);
+            if (team != schema::TEAM_T && team != schema::TEAM_CT) continue;
+
+            const std::int32_t hp = ent::healthOf(pawn);
+            if (hp <= 0 || hp > 200) continue;
+
+            const std::uint8_t life = ent::lifeStateOf(pawn);
+            if (life != 0) continue;  // 0 = LIFE_ALIVE en Source2
+
+            const std::uint64_t node = ent::sceneNodeOf(pawn);
+            if (!node) continue;
+
+            const bool dorm = ent::dormantOf(node);
+            if (dorm) continue;
+
+            Player p{};
+            p.controller = ctrl;
+            p.pawn       = pawn;
+            p.sceneNode  = node;
+            p.origin     = ent::originOf(node);
+            p.health     = hp;
+            p.maxHealth  = ent::maxHealthOf(pawn);
+            p.team       = team;
+            p.lifeState  = life;
+            p.dormant    = dorm;
+            p.isLocal    = (ctrl == frame.localController);
+            if (p.isLocal) frame.localOrigin = p.origin;
+            p.name       = ent::readPlayerName(ctrl);
+
+            // Bones: si el offset ya esta cached, leer directo. Si no, el
+            // primer player del tick paga el autodiscover.
+            {
+                std::ptrdiff_t boneOff = g_boneArrayOffset.load(std::memory_order_relaxed);
+                if (boneOff == 0) {
+                    boneOff = ent::discoverBoneOffset(node, p.origin);
+                    if (boneOff != 0) {
+                        g_boneArrayOffset.store(boneOff, std::memory_order_relaxed);
+                        if (debug::g_verbose.load(std::memory_order_relaxed)) {
+                            std::printf("[snap] *** boneArrayOffset discovered = 0x%X ***\n",
+                                (unsigned)boneOff);
+                            std::fflush(stdout);
+                        }
+                    }
+                }
+                if (boneOff != 0) {
+                    p.bonesOk = ent::readBones(node, boneOff, p.bones);
+                }
+            }
+
+            auto it = g_prevMap.find(pawn);
+            if (it != g_prevMap.end()) {
+                const auto dtMs = std::chrono::duration<float, std::milli>(tickStart - it->second.stamp).count();
+                if (dtMs > 0.5f && dtMs < 200.0f) {
+                    const math::VEC3 d = p.origin - it->second.origin;
+                    const float inv = 1000.0f / dtMs;
+                    math::VEC3 v{d.x * inv, d.y * inv, d.z * inv};
+                    if (v.lengthSqr() < 1500.0f * 1500.0f) p.velocity = v;
+                }
+                it->second = {p.origin, tickStart};
+            } else {
+                g_prevMap.emplace(pawn, PrevState{p.origin, tickStart});
+            }
+
+            if (!p.isLocal && team != frame.localTeam) frame.enemies++;
+            frame.players.push_back(std::move(p));
+        }
+
+        // Camera pos del local, para visibility futura.
+        if (frame.localPawn) {
+            const std::uint64_t localNode = ent::sceneNodeOf(frame.localPawn);
+            if (localNode) {
+                frame.cameraPos = ent::originOf(localNode);
+                frame.cameraPos.z += 64.0f;  // eye offset aproximado
+                frame.cameraPosOk = true;
+            }
+        }
+
+        const auto tickEnd = clock::now();
+        frame.walkerUs = static_cast<std::uint32_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(tickEnd - tickStart).count());
+
+        ticks++;
+        if (tickEnd - lastHzStamp >= std::chrono::seconds(1)) {
+            frame.pollHz = ticks;
+            ticks = 0;
+            lastHzStamp = tickEnd;
+        } else {
+            std::scoped_lock lk{g_mutex};
+            frame.pollHz = g_live.pollHz;
+        }
+
+        if (debug::g_verbose.load(std::memory_order_relaxed) &&
+            tickEnd - lastDbgStamp >= std::chrono::seconds(2)) {
+            lastDbgStamp = tickEnd;
+            std::printf("[snap] highestIdx=%u walkedCtrls=%zu players=%zu enemies=%u "
+                        "entityList=0x%016llX localCtrl=0x%016llX localPawn=0x%016llX team=%u\n",
+                frame.walkedSlots,
+                controllers.size(),
+                frame.players.size(),
+                frame.enemies,
+                (unsigned long long)schema::g_globals.entityList,
+                (unsigned long long)frame.localController,
+                (unsigned long long)frame.localPawn,
+                frame.localTeam);
+
+            // Dump del chain completo para localCtrl y localPawn — sabemos que sus
+            // ptrs son validos. Si leen bien class name, el readDesignerName esta
+            // OK y el problema es el walker. Si leen '' tambien, los offsets
+            // m_pEntity/m_designerName estan mal.
+            auto dumpChain = [](const char* label, std::uint64_t ent) {
+                if (!ent) { std::printf("[snap]   %s=NULL\n", label); return; }
+                const std::uint64_t id = memory::g_process.read<std::uint64_t>(ent + schema::CEntityInstance::m_pEntity);
+                const std::uint64_t np = id ? memory::g_process.read<std::uint64_t>(id + schema::CEntityIdentity::m_designerName) : 0;
+                // Qword en offset 0 del identity: en Source2 clasico es m_pInstance (back-ref al entity).
+                // Si eso = ent, confirmamos que el walker leyendo *(identity+0) deberia dar el entity.
+                const std::uint64_t id_qw0 = id ? memory::g_process.read<std::uint64_t>(id) : 0;
+                char raw[32]{};
+                if (np) memory::g_process.readBytes(np, raw, sizeof(raw) - 1);
+                std::printf("[snap]   %s ent=0x%016llX identity=0x%016llX id[0]=0x%016llX dn=0x%016llX name='%.31s'\n",
+                    label, (unsigned long long)ent, (unsigned long long)id, (unsigned long long)id_qw0, (unsigned long long)np, raw);
+            };
+            dumpChain("localCtrl", frame.localController);
+            dumpChain("localPawn", frame.localPawn);
+
+            // Dump chunk array: para idx=1, cual es chunkArrAddr, cual es chunkPtr
+            const std::uint64_t chunkArrAddr = schema::g_globals.entityList + schema::walker::chunkArrayOffset;
+            const std::uint64_t chunkPtr = memory::g_process.read<std::uint64_t>(chunkArrAddr);
+            std::printf("[snap]   chunkArrAddr=0x%016llX chunkPtr=0x%016llX\n",
+                (unsigned long long)chunkArrAddr, (unsigned long long)chunkPtr);
+
+            // Scan: buscar en que slot del chunk0 esta localCtrl.identity. Si el walker
+            // funcionara, chunkPtr + N*0x78 == localCtrl.identity para algun N.
+            if (chunkPtr && frame.localController) {
+                const std::uint64_t locId = memory::g_process.read<std::uint64_t>(
+                    frame.localController + schema::CEntityInstance::m_pEntity);
+                if (locId) {
+                    for (int probe = 0; probe < 512; ++probe) {
+                        if (chunkPtr + probe * 0x78 == locId) {
+                            std::printf("[snap]   >>> localCtrl identity hit at chunkPtr+0x%X (slot %d, stride 0x78)\n",
+                                probe * 0x78, probe);
+                            break;
+                        }
+                    }
+                    // Probar stride 0x70 y 0x80 tambien
+                    for (int probe = 0; probe < 512; ++probe) {
+                        if (chunkPtr + probe * 0x70 == locId) {
+                            std::printf("[snap]   >>> alt: localCtrl identity hit at chunkPtr+0x%X (slot %d, stride 0x70)\n",
+                                probe * 0x70, probe);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // Bones del primer player: dumpear primeros 16 bones con
+            // posiciones + distancia al origin. Confirma si el offset descubierto
+            // apunta a bones reales o basura.
+            // Bones dump deshabilitado — indices ya validados.
+
+            // Walker slots: primeros 16 con chain completo
+            if (highestIdx > 0) {
+                for (std::uint32_t i = 1; i < std::min<std::uint32_t>(highestIdx + 1, 16u); ++i) {
+                    const std::uint64_t e = ent::resolveEntity(i);
+                    if (!e) { std::printf("[snap]   slot[%u]=NULL\n", i); continue; }
+                    const std::uint64_t id = memory::g_process.read<std::uint64_t>(e + schema::CEntityInstance::m_pEntity);
+                    const std::uint64_t np = id ? memory::g_process.read<std::uint64_t>(id + schema::CEntityIdentity::m_designerName) : 0;
+                    char raw[32]{};
+                    if (np) memory::g_process.readBytes(np, raw, sizeof(raw) - 1);
+                    std::printf("[snap]   slot[%u] ent=0x%016llX id=0x%016llX dn=0x%016llX name='%.31s'\n",
+                        i, (unsigned long long)e, (unsigned long long)id, (unsigned long long)np, raw);
+                }
+            }
+            std::fflush(stdout);
+        }
+
+        {
+            std::scoped_lock lk{g_mutex};
+            g_live = std::move(frame);
+        }
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(8));  // ~125 Hz target
+    }
+}
+
+} // namespace
+
+Frame Frame::get() {
+    Frame out{};
+    {
+        std::scoped_lock lk{g_mutex};
+        out = g_live;
+    }
+    const int idx = g_vmIdx.load(std::memory_order_acquire);
+    out.viewMatrix = g_vmBuf[idx];
+    return out;
+}
+
+bool start() {
+    if (g_running.exchange(true)) return true;
+    g_walkerThread = std::thread(walkerMain);
+    g_vmThread     = std::thread(vmPollMain);
+    return true;
+}
+
+void stop() {
+    if (!g_running.exchange(false)) return;
+    if (g_walkerThread.joinable()) g_walkerThread.join();
+    if (g_vmThread.joinable())     g_vmThread.join();
+}
+
+} // namespace cs2::snap

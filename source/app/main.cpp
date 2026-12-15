@@ -1,0 +1,145 @@
+#include <windows.h>
+#include <shellscalingapi.h>
+#include <shlwapi.h>
+
+#include <chrono>
+#include <cstdio>
+#include <string>
+#include <thread>
+
+#include "../aimbot/aimbot.hpp"
+#include "../cs2/schema.hpp"
+#include "../cs2/snapshot.hpp"
+#include "../debug/debug.hpp"
+#include "../driver_loader/loader.hpp"
+#include "../esp/esp.hpp"
+#include "../memory/process.hpp"
+#include "../menu_ui/menu_ui.hpp"
+#include "../overlay/overlay.hpp"
+#include "../radar/radar.hpp"
+#include "../splash/splash.hpp"
+#include "../../menu/menu.hpp"
+
+#pragma comment(lib, "shcore")
+#pragma comment(lib, "shlwapi")
+#pragma comment(lib, "advapi32")
+
+namespace {
+
+constexpr wchar_t kProcessName[] = L"cs2.exe";
+constexpr wchar_t kServiceName[] = L"WinNotify";
+constexpr wchar_t kDriverFile[]  = L"WinNotify.sys";
+
+void paintBridge(const overlay::Context& ctx) {
+    esp::paint(ctx);
+    radar::paint(ctx);
+}
+
+std::wstring exeDirectory() {
+    wchar_t buf[MAX_PATH]{};
+    GetModuleFileNameW(nullptr, buf, MAX_PATH);
+    PathRemoveFileSpecW(buf);
+    return std::wstring(buf);
+}
+
+bool waitForProcess(const wchar_t* name, DWORD& outPid) {
+    while (true) {
+        if (splash::userClosed()) return false;
+        outPid = km::find_process(name);
+        if (outPid) return true;
+        Sleep(300);
+    }
+}
+
+} // namespace
+
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    debug::init();
+
+    const std::wstring exeDir = exeDirectory();
+    std::printf("[main] exe dir: %ls\n", exeDir.c_str());
+
+    splash::show();
+    splash::setStatus(L"Cargando driver...");
+
+    const std::wstring sysPath = exeDir + L"\\" + kDriverFile;
+    std::printf("[main] driver .sys: %ls\n", sysPath.c_str());
+
+    driverloader::Status dr = driverloader::ensureRunning(kServiceName, sysPath.c_str());
+    if (dr.code != driverloader::StartResult::Ok) {
+        std::printf("[loader] FAIL code=%d win=%lu\n", (int)dr.code, dr.winError);
+        splash::finishError(driverloader::errorMessage(dr).c_str());
+        return 1;
+    }
+    std::printf("[loader] service RUNNING\n");
+
+    splash::setStatus(L"Conectando con el driver...");
+    if (!memory::g_process.init()) {
+        splash::finishError(L"No puedo abrir \\\\.\\WinNotify. Driver cargado pero sin device.");
+        driverloader::stopService(kServiceName);
+        return 2;
+    }
+
+    splash::setStatus(L"Esperando Counter-Strike 2...");
+    DWORD pid = 0;
+    if (!waitForProcess(kProcessName, pid)) {
+        splash::close();
+        driverloader::stopService(kServiceName);
+        return 0;
+    }
+
+    splash::setStatus(L"Attach al proceso...");
+    if (!memory::g_process.attach(kProcessName)) {
+        std::printf("[main] attach FAIL pid=%lu\n", pid);
+        splash::finishError(L"Attach a cs2.exe fallo.");
+        driverloader::stopService(kServiceName);
+        return 3;
+    }
+    std::printf("[main] attached pid=%lu exeBase=0x%016llX cr3=0x%016llX\n",
+        (unsigned long)memory::g_process.pid(),
+        (unsigned long long)memory::g_process.base(),
+        (unsigned long long)memory::g_process.cr3());
+
+    splash::setStatus(L"Iniciando snapshot...");
+    if (!cs2::snap::start()) {
+        splash::finishError(L"Snapshot start fallo.");
+        wn::close();
+        driverloader::stopService(kServiceName);
+        return 4;
+    }
+
+    splash::setStatus(L"Activando overlay...");
+    if (!overlay::g_overlay.start(paintBridge, pid)) {
+        splash::finishError(L"Overlay start fallo.");
+        cs2::snap::stop();
+        wn::close();
+        driverloader::stopService(kServiceName);
+        return 5;
+    }
+
+    aimbot::init();
+
+    splash::finishOk(L"ESP activo. INS menú | F9 aim | END salir", 1500);
+
+    auto next = std::chrono::steady_clock::now();
+    while (true) {
+        if (GetAsyncKeyState(VK_END) & 0x8000) break;
+        if (!km::find_process(kProcessName)) break;
+
+        menu::handleKeys();
+        aimbot::tick();
+        menu_ui::tick();
+
+        next += std::chrono::milliseconds(10);
+        std::this_thread::sleep_until(next);
+    }
+
+    menu_ui::shutdown();
+    aimbot::reset();
+    overlay::g_overlay.stop();
+    cs2::snap::stop();
+    wn::close();
+    driverloader::stopService(kServiceName);
+    return 0;
+}

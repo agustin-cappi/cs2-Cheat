@@ -1,0 +1,49 @@
+# ─── Build outputs ──────────────────────────────────────────────────────────
+build/
+*.o
+*.obj
+*.pdb
+*.exp
+*.ilk
+*.lib.obj
+*.res
+
+# ─── Runtime artifacts ──────────────────────────────────────────────────────
+*.log
+debug.flag
+log.flag
+.webview2/
+
+# ─── Visual Studio / IDE ────────────────────────────────────────────────────
+.vs/
+*.user
+*.vcxproj.user
+*.suo
+*.sdf
+*.opensdf
+*.VC.db
+*.VC.opendb
+.vscode/
+
+# ─── cs2-dumper (solo versionamos el exe y los outputs) ─────────────────────
+cs2dump/.cargo-lock
+cs2dump/.fingerprint/
+cs2dump/build/
+cs2dump/deps/
+cs2dump/incremental/
+cs2dump/examples/
+cs2dump/*.pdb
+cs2dump/*.d
+cs2dump/cs2-dumper.log
+
+# ─── OS / editor junk ───────────────────────────────────────────────────────
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+
+# ─── Secrets / local config ─────────────────────────────────────────────────
+.env
+.env.local
+*.local
