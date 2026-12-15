@@ -202,6 +202,18 @@ void tick() {
     g_prevKeyHeld = true;
 
     const cs2::snap::Frame snap = cs2::snap::Frame::get();
+
+    // Safety auto-stop: local muerto o pawn pointer cambio (respawn/map
+    // change). Reset del lock para no quedar con state stale.
+    static std::uint64_t s_lastLocalPawn = 0;
+    const bool pawnChanged = (snap.localPawn != s_lastLocalPawn);
+    s_lastLocalPawn = snap.localPawn;
+    if (!snap.localAlive || snap.localPawn == 0 || pawnChanged) {
+        if (g_lockedPawn) resetLock();
+        g_lastTick = clock::now();
+        return;
+    }
+
     if (snap.players.empty()) {
         if (++g_stickyTicks > kStickyTicks) resetLock();
         g_lastTick = clock::now();

@@ -36,6 +36,8 @@ try {
         "source\cs2\snapshot.cpp",
         "source\esp\esp.cpp",
         "source\radar\radar.cpp",
+        "source\offscreen\offscreen.cpp",
+        "source\rcs\rcs.cpp",
         "source\config\config.cpp",
         "source\aimbot\sigmadrift.cpp",
         "source\aimbot\aimbot.cpp",

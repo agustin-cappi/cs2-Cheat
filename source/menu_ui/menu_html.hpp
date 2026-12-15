@@ -365,6 +365,7 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
         <div class="nav">
           <div class="nav-item active" data-page="esp">ESP</div>
           <div class="nav-item" data-page="aim">AIMBOT</div>
+          <div class="nav-item" data-page="rcs">RCS</div>
           <div class="nav-item" data-page="trigger">TRIGGER</div>
           <div class="nav-item" data-page="radar">RADAR</div>
           <div class="nav-item" data-page="status">STATUS</div>
@@ -420,6 +421,13 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
             <div class="row">
               <span class="label">Bone Dots</span>
               <div class="tgl" data-key="esp.boneDots"></div>
+            </div>
+            <div class="row">
+              <div class="label-wrap">
+                <span class="label">Off-Screen Arrows</span>
+                <span class="hint">Triangle markers at screen edges for enemies behind you</span>
+              </div>
+              <div class="tgl" data-key="off.enabled"></div>
             </div>
           </div>
         </section>
@@ -527,6 +535,58 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
               </div>
               <input type="range" min="0" max="0.5" step="0.01" data-key="aim.kd">
               <span class="val" data-val-for="aim.kd">0.15</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- RCS PAGE -->
+        <section class="page" data-page="rcs">
+          <div class="section-title">Recoil Control</div>
+          <div class="section-subtitle">Compensates m_aimPunchAngle kick via driver mouse</div>
+
+          <div class="panel">
+            <div class="panel-label">// MASTER</div>
+            <div class="row">
+              <div class="label-wrap">
+                <span class="label">RCS Enabled</span>
+                <span class="hint">Auto-compensate recoil while shooting</span>
+              </div>
+              <div class="tgl" data-key="rcs.enabled"></div>
+            </div>
+            <div class="row">
+              <div class="label-wrap">
+                <span class="label">Require Aim Key</span>
+                <span class="hint">Only compensate while aim key is held</span>
+              </div>
+              <div class="tgl" data-key="rcs.requireAimKey"></div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-label">// TUNING</div>
+            <div class="slider-row">
+              <div class="label-wrap">
+                <span class="label">Strength</span>
+                <span class="hint">0.0 = off, 1.0 = full compensation</span>
+              </div>
+              <input type="range" min="0" max="1.5" step="0.05" data-key="rcs.strength">
+              <span class="val" data-val-for="rcs.strength">1.00</span>
+            </div>
+            <div class="slider-row">
+              <div class="label-wrap">
+                <span class="label">Sens Factor</span>
+                <span class="hint">Calibrate to your in-game sensitivity (try 1.0-3.0)</span>
+              </div>
+              <input type="range" min="0.1" max="5" step="0.05" data-key="rcs.sens">
+              <span class="val" data-val-for="rcs.sens">2.00</span>
+            </div>
+            <div class="slider-row">
+              <div class="label-wrap">
+                <span class="label">Game FOV</span>
+                <span class="hint">Match your horizontal FOV (default 90)</span>
+              </div>
+              <input type="range" min="60" max="120" step="1" data-key="rcs.fov">
+              <span class="val" data-val-for="rcs.fov">90</span>
             </div>
           </div>
         </section>
@@ -886,8 +946,11 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
       "aim.visCheck":  st.aim && st.aim.visCheck,
       "radar.enabled": st.radar && st.radar.enabled,
       "radar.rotate":  st.radar && st.radar.rotate,
-      "trig.enabled":  st.trig && st.trig.enabled,
-      "trig.visCheck": st.trig && st.trig.visCheck
+      "off.enabled":    st.off && st.off.enabled,
+      "rcs.enabled":    st.rcs && st.rcs.enabled,
+      "rcs.requireAimKey": st.rcs && st.rcs.requireAimKey,
+      "trig.enabled":   st.trig && st.trig.enabled,
+      "trig.visCheck":  st.trig && st.trig.visCheck
     };
     document.querySelectorAll(".tgl").forEach(t => {
       const k = t.dataset.key;
@@ -922,6 +985,9 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
       "aim.leadMs":       st.aim && st.aim.leadMs,
       "aim.kd":           st.aim && st.aim.kd,
       "radar.range":      st.radar && st.radar.range,
+      "rcs.strength":     st.rcs && st.rcs.strength,
+      "rcs.fov":          st.rcs && st.rcs.fov,
+      "rcs.sens":         st.rcs && st.rcs.sens,
       "trig.tolerance":   st.trig && st.trig.tolerance,
       "trig.reactionMs":  st.trig && st.trig.reactionMs,
       "trig.burstMs":     st.trig && st.trig.burstMs,

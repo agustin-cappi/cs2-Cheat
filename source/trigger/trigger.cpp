@@ -144,6 +144,16 @@ void tick() {
     g_prevKeyHeld = true;
 
     const cs2::snap::Frame snap = cs2::snap::Frame::get();
+
+    // Safety: local muerto o cambio de pawn (respawn/mapa) → release click.
+    static std::uint64_t s_lastLocalPawn = 0;
+    const bool pawnChanged = (snap.localPawn != s_lastLocalPawn);
+    s_lastLocalPawn = snap.localPawn;
+    if (!snap.localAlive || snap.localPawn == 0 || pawnChanged) {
+        releaseIfNeeded();
+        return;
+    }
+
     if (snap.players.empty()) { releaseIfNeeded(); return; }
 
     const auto now = clock::now();

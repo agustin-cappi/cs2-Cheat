@@ -172,6 +172,12 @@ namespace CCSPlayerPawn {
     constexpr std::ptrdiff_t m_bIsDefusing           = 0x1ED2;
     constexpr std::ptrdiff_t m_iIDEntIndex           = 0x370C;
     constexpr std::ptrdiff_t m_entitySpottedState    = 0x1EB8;  // EntitySpottedState_t
+    constexpr std::ptrdiff_t m_pCameraServices       = 0x1328;  // CPlayer_CameraServices*
+}
+
+// CPlayer_CameraServices — contiene el punch angle del weapon kick.
+namespace CameraServices {
+    constexpr std::ptrdiff_t m_vecCsViewPunchAngle   = 0x48;    // QAngle (pitch, yaw, roll)
 }
 
 // EntitySpottedState_t embedded en pawn+0x1EB8.

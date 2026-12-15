@@ -163,7 +163,24 @@ void walkerMain() {
             p.lifeState  = life;
             p.dormant    = dorm;
             p.isLocal    = (ctrl == frame.localController);
-            if (p.isLocal) frame.localOrigin = p.origin;
+            if (p.isLocal) {
+                frame.localOrigin = p.origin;
+                frame.localHealth = p.health;
+                frame.localAlive  = (p.health > 0 && p.lifeState == 0);
+
+                // RCS: leer punch angle acumulado del arma + shots fired counter.
+                // Chain: pawn → CameraServices* → m_vecCsViewPunchAngle (QAngle).
+                const std::uint64_t camSvc = memory::g_process.read<std::uint64_t>(
+                    pawn + schema::CCSPlayerPawn::m_pCameraServices);
+                if (camSvc) {
+                    const math::VEC3 punch = memory::g_process.read<math::VEC3>(
+                        camSvc + schema::CameraServices::m_vecCsViewPunchAngle);
+                    frame.localPunchPitch = punch.x;
+                    frame.localPunchYaw   = punch.y;
+                }
+                frame.localShotsFired = memory::g_process.read<std::int32_t>(
+                    pawn + schema::CCSPlayerPawn::m_iShotsFired);
+            }
             p.name       = ent::readPlayerName(ctrl);
 
             // Visibility: EntitySpottedState dentro del pawn. m_bSpotted = true

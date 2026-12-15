@@ -16,7 +16,9 @@
 #include "../aimbot/aimbot.hpp"
 #include "../config/config.hpp"
 #include "../esp/esp.hpp"
+#include "../offscreen/offscreen.hpp"
 #include "../radar/radar.hpp"
+#include "../rcs/rcs.hpp"
 #include "../trigger/trigger.hpp"
 
 #pragma comment(lib, "ole32.lib")
@@ -133,6 +135,9 @@ void pushCurrentState() {
     const int kd     = static_cast<int>(aimbot::g_kd.load() * 100);
     const int rrange = static_cast<int>(radar::g_range.load());
     const int ttol   = static_cast<int>(trigger::g_toleranceP.load() * 10);
+    const int rstren = static_cast<int>(rcs::g_strength.load() * 100);
+    const int rfov   = static_cast<int>(rcs::g_fov.load());
+    const int rsens  = static_cast<int>(rcs::g_sens.load() * 100);
 
     // Hand-built JSON — chico, sin libs. Floats con 1-2 decimales via /10 o /100.
     std::snprintf(buf, sizeof(buf),
@@ -147,6 +152,8 @@ void pushCurrentState() {
         "radar:{"
         "enabled:%d,rotate:%d,range:%d"
         "},"
+        "off:{enabled:%d},"
+        "rcs:{enabled:%d,requireAimKey:%d,strength:%d.%02d,fov:%d,sens:%d.%02d},"
         "trig:{"
         "enabled:%d,key:%d,hitbox:%d,tolerance:%d.%d,"
         "reactionMs:%d,burstMs:%d,cooldownMs:%d,visCheck:%d"
@@ -172,6 +179,12 @@ void pushCurrentState() {
         radar::g_enabled.load() ? 1 : 0,
         radar::g_rotate.load()  ? 1 : 0,
         rrange,
+        offscreen::g_enabled.load() ? 1 : 0,
+        rcs::g_enabled.load() ? 1 : 0,
+        rcs::g_requireAimKey.load() ? 1 : 0,
+        rstren / 100, rstren % 100,
+        rfov,
+        rsens / 100, rsens % 100,
         trigger::g_enabled.load() ? 1 : 0,
         trigger::g_triggerKey.load(),
         trigger::g_hitbox.load(),

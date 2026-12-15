@@ -13,7 +13,9 @@
 
 #include "../aimbot/aimbot.hpp"
 #include "../esp/esp.hpp"
+#include "../offscreen/offscreen.hpp"
 #include "../radar/radar.hpp"
+#include "../rcs/rcs.hpp"
 #include "../trigger/trigger.hpp"
 
 #pragma comment(lib, "shlwapi")
@@ -94,6 +96,14 @@ bool applySet(std::string_view key, std::string_view val) {
     else if (key == "radar.enabled") radar::g_enabled.store(parseBool(val));
     else if (key == "radar.rotate")  radar::g_rotate.store(parseBool(val));
     else if (key == "radar.range")   radar::g_range.store(toFloat(val));
+    // OFF-SCREEN
+    else if (key == "off.enabled")   offscreen::g_enabled.store(parseBool(val));
+    // RCS
+    else if (key == "rcs.enabled")       rcs::g_enabled.store(parseBool(val));
+    else if (key == "rcs.strength")      rcs::g_strength.store(toFloat(val));
+    else if (key == "rcs.fov")           rcs::g_fov.store(toFloat(val));
+    else if (key == "rcs.sens")          rcs::g_sens.store(toFloat(val));
+    else if (key == "rcs.requireAimKey") rcs::g_requireAimKey.store(parseBool(val));
     // TRIGGER
     else if (key == "trig.enabled")    trigger::g_enabled.store(parseBool(val));
     else if (key == "trig.key")        trigger::g_triggerKey.store(toInt(val));
@@ -149,6 +159,14 @@ static void writeToFile(const std::wstring& path) {
         "radar.enabled=%d\n"
         "radar.rotate=%d\n"
         "radar.range=%.0f\n"
+        "# off-screen\n"
+        "off.enabled=%d\n"
+        "# rcs (recoil control)\n"
+        "rcs.enabled=%d\n"
+        "rcs.strength=%.2f\n"
+        "rcs.fov=%.1f\n"
+        "rcs.sens=%.3f\n"
+        "rcs.requireAimKey=%d\n"
         "# trigger\n"
         "trig.enabled=%d\n"
         "trig.key=%d\n"
@@ -178,6 +196,12 @@ static void writeToFile(const std::wstring& path) {
         radar::g_enabled.load()     ? 1 : 0,
         radar::g_rotate.load()      ? 1 : 0,
         radar::g_range.load(),
+        offscreen::g_enabled.load() ? 1 : 0,
+        rcs::g_enabled.load()       ? 1 : 0,
+        rcs::g_strength.load(),
+        rcs::g_fov.load(),
+        rcs::g_sens.load(),
+        rcs::g_requireAimKey.load() ? 1 : 0,
         trigger::g_enabled.load()   ? 1 : 0,
         trigger::g_triggerKey.load(),
         trigger::g_hitbox.load(),

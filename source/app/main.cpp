@@ -17,7 +17,9 @@
 #include "../memory/process.hpp"
 #include "../menu_ui/menu_ui.hpp"
 #include "../overlay/overlay.hpp"
+#include "../offscreen/offscreen.hpp"
 #include "../radar/radar.hpp"
+#include "../rcs/rcs.hpp"
 #include "../splash/splash.hpp"
 #include "../trigger/trigger.hpp"
 #include "../../menu/menu.hpp"
@@ -31,6 +33,7 @@ namespace {
 
 void paintBridge(const overlay::Context& ctx) {
     esp::paint(ctx);
+    offscreen::paint(ctx);
     radar::paint(ctx);
 }
 
@@ -136,6 +139,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
 
         menu::handleKeys();
         aimbot::tick();
+        rcs::tick();
         trigger::tick();
         menu_ui::tick();
         config::tick();

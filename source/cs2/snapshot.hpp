@@ -44,6 +44,11 @@ struct Frame {
     std::uint8_t  localTeam       = 0;
     float         localYawDeg     = 0.0f;  // global viewAngles (QAngle pitch/yaw/roll). Grados.
     math::VEC3    localOrigin{};           // world pos XY del local (para radar/minimap).
+    std::int32_t  localHealth     = 0;     // -1 si no pudo leerse / local no spawneado
+    bool          localAlive      = false; // health > 0 && lifeState == 0 (LIFE_ALIVE)
+    float         localPunchPitch = 0.0f;  // grados — weapon kick acumulado (QAngle.x)
+    float         localPunchYaw   = 0.0f;  // grados — weapon kick acumulado (QAngle.y)
+    std::int32_t  localShotsFired = 0;     // counter para detectar frame-del-disparo
 
     std::vector<Player> players;
 
