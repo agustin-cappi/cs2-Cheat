@@ -28,6 +28,14 @@ struct TrailState {
 std::unordered_map<std::uint64_t, TrailState> g_trails;
 constexpr auto kTrailKeepMs = std::chrono::seconds(8);  // mantener trail post-desaparicion
 
+constexpr float kPi            = 3.14159265358979323846f;
+constexpr float kDeg2Rad       = kPi / 180.0f;
+constexpr float kGravity       = 800.0f;   // u/s^2 Source engines
+constexpr float kThrowForward  = 405.0f;   // u/s full throw forward
+constexpr float kThrowUp       = 155.0f;   // u/s full throw up component
+constexpr float kPreviewDt     = 1.0f / 64.0f;  // 64Hz = server tick
+constexpr int   kPreviewSteps  = 192;      // ~3 segundos de sim
+
 COLORREF colorForType(cs2::snap::GrenadeType t) {
     using namespace cs2::snap;
     switch (t) {
@@ -80,11 +88,82 @@ void drawAoeCircle(const overlay::Context& ctx, const math::VMatrix& vm,
 
 } // namespace
 
+std::size_t computePreviewPath(const math::VEC3& startPos,
+                               float pitchDeg, float yawDeg,
+                               std::vector<math::VEC3>& outPoints) {
+    outPoints.clear();
+    outPoints.reserve(kPreviewSteps);
+
+    const float pitchRad = pitchDeg * kDeg2Rad;
+    const float yawRad   = yawDeg   * kDeg2Rad;
+    const float cp = std::cos(pitchRad);
+    const math::VEC3 fwd{
+        cp * std::cos(yawRad),
+        cp * std::sin(yawRad),
+        -std::sin(pitchRad),
+    };
+    math::VEC3 vel{
+        fwd.x * kThrowForward,
+        fwd.y * kThrowForward,
+        fwd.z * kThrowForward + kThrowUp,
+    };
+    math::VEC3 pos = startPos;
+
+    for (int step = 0; step < kPreviewSteps; ++step) {
+        vel.z -= kGravity * kPreviewDt;
+        pos.x += vel.x * kPreviewDt;
+        pos.y += vel.y * kPreviewDt;
+        pos.z += vel.z * kPreviewDt;
+        outPoints.push_back(pos);
+        if (pos.z < startPos.z - 500.0f) break;   // approximation al "piso"
+    }
+    return outPoints.size();
+}
+
+namespace {
+
+void paintPreview(const overlay::Context& ctx, const cs2::snap::Frame& snap) {
+    if (!g_preview.load(std::memory_order_relaxed)) return;
+    if (snap.localHeldGrenade == cs2::snap::GT_UNKNOWN) return;
+    if (snap.localEyePos.x == 0.0f && snap.localEyePos.y == 0.0f &&
+        snap.localEyePos.z == 0.0f) return;
+
+    std::vector<math::VEC3> pts;
+    computePreviewPath(snap.localEyePos, snap.localPitchDeg, snap.localYawDeg, pts);
+
+    const COLORREF col = colorForType(snap.localHeldGrenade);
+    const float fsw = static_cast<float>(ctx.w);
+    const float fsh = static_cast<float>(ctx.h);
+
+    // Linea discontinua simulada: solo segmentos pares.
+    math::VEC2 prev{};
+    bool prevOk  = false;
+    for (std::size_t i = 0; i < pts.size(); ++i) {
+        math::VEC2 sp{};
+        const bool ok = math::worldToScreen(snap.viewMatrix, pts[i], fsw, fsh, sp);
+        if (ok && prevOk && (i % 2 == 0)) {
+            overlay::drawLine(ctx, prev.x, prev.y, sp.x, sp.y, col, 1.2f);
+        }
+        prev   = sp;
+        prevOk = ok;
+    }
+    if (prevOk) {
+        overlay::drawCircle(ctx, prev.x, prev.y, 5.0f, RGB(0,0,0), 2.0f);
+        overlay::drawCircle(ctx, prev.x, prev.y, 3.5f, col,        1.5f);
+    }
+}
+
+} // namespace
+
 void paint(const overlay::Context& ctx) {
     if (!g_enabled.load(std::memory_order_relaxed)) return;
     if (ctx.w <= 0 || ctx.h <= 0) return;
 
     const cs2::snap::Frame snap = cs2::snap::Frame::get();
+
+    // Preview pre-throw (parabola sin collision).
+    paintPreview(ctx, snap);
+
     const bool enemyOnly = g_showEnemyOnly.load(std::memory_order_relaxed);
     const bool showAoe   = g_showAoe.load(std::memory_order_relaxed);
     const int  maxTrail  = std::max(4, g_trailLength.load(std::memory_order_relaxed));

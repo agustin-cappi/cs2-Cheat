@@ -116,10 +116,11 @@ void walkerMain() {
             frame.localTeam = ent::teamOf(frame.localController);
         }
 
-        // Yaw del local para rotacion del radar. viewAngles es QAngle:
-        // float[3] = {pitch, yaw, roll}; yaw esta en offset +4.
+        // viewAngles es QAngle = {pitch, yaw, roll} float[3]. Yaw +4, pitch +0.
+        // Source convention: pitch positivo = look DOWN.
         if (schema::g_globals.viewAngles) {
-            frame.localYawDeg = memory::g_process.read<float>(schema::g_globals.viewAngles + 4);
+            frame.localPitchDeg = memory::g_process.read<float>(schema::g_globals.viewAngles + 0);
+            frame.localYawDeg   = memory::g_process.read<float>(schema::g_globals.viewAngles + 4);
         }
         // localOrigin se setea mas abajo cuando el walker encuentra el pawn
         // del local (isLocal == true).
@@ -147,21 +148,65 @@ void walkerMain() {
         }
 
         // Pass dedicado para grenades projectiles — index >= 64 tipicamente.
+        static std::uint32_t s_debugLogCount = 0;
         for (std::uint32_t idx = 64; idx < grenadeCap; ++idx) {
             const std::uint64_t entity = ent::resolveEntity(idx);
             if (!entity) continue;
 
             const std::string cls = ent::readDesignerName(entity);
             const cs2::snap::GrenadeType gt = classifyGrenade(cls);
-            if (gt == cs2::snap::GT_UNKNOWN) continue;
+            if (gt == cs2::snap::GT_UNKNOWN) {
+                // Si el nombre contiene pistas de grenade pero no matcheamos,
+                // dumpear para debuggear los class names reales. Limited a
+                // 40 prints totales para no inundar el log.
+                if (debug::g_verbose.load(std::memory_order_relaxed) && s_debugLogCount < 40) {
+                    const bool looksGrenade =
+                        cls.find("renade")    != std::string::npos ||
+                        cls.find("rojectile") != std::string::npos ||
+                        cls.find("molotov")   != std::string::npos ||
+                        cls.find("incendi")   != std::string::npos ||
+                        cls.find("decoy")     != std::string::npos ||
+                        cls.find("flash")     != std::string::npos ||
+                        cls.find("smoke")     != std::string::npos;
+                    if (looksGrenade) {
+                        std::printf("[snap] unclassified grenade-like entity slot=%u cls='%s'\n",
+                                    idx, cls.c_str());
+                        std::fflush(stdout);
+                        ++s_debugLogCount;
+                    }
+                }
+                continue;
+            }
 
             cs2::snap::Grenade g{};
             g.entity = entity;
             g.type   = gt;
 
+            // Projectiles pueden NO tener body component chain (no son pawns);
+            // en ese caso el scene node vive directamente en offset m_CBodyComponent
+            // o el origin se puede leer del abs origin del entity. Intentamos
+            // dos paths y nos quedamos con el que devuelva un origin no-cero.
             const std::uint64_t node = ent::sceneNodeOf(entity);
             if (node) {
                 g.origin = ent::originOf(node);
+            }
+            if (g.origin.x == 0.0f && g.origin.y == 0.0f && g.origin.z == 0.0f) {
+                // Fallback: muchos projectiles exponen m_CBodyComponent como ptr
+                // directo a scene node (sin indireccion m_pSceneNode).
+                const std::uint64_t bodyPtr = memory::g_process.read<std::uint64_t>(
+                    entity + schema::CBaseEntity::m_CBodyComponent);
+                if (bodyPtr) {
+                    g.origin = memory::g_process.read<math::VEC3>(
+                        bodyPtr + schema::CGameSceneNode::m_vecOrigin);
+                }
+            }
+
+            if (debug::g_verbose.load(std::memory_order_relaxed) &&
+                tickStart - lastDbgStamp >= std::chrono::seconds(2)) {
+                std::printf("[snap] grenade slot=%u type=%d origin=(%.1f,%.1f,%.1f) node=0x%llX\n",
+                            idx, (int)gt, g.origin.x, g.origin.y, g.origin.z,
+                            (unsigned long long)node);
+                std::fflush(stdout);
             }
 
             g.isLive = memory::g_process.read<bool>(entity + schema::BaseGrenade::m_bIsLive);
@@ -245,6 +290,27 @@ void walkerMain() {
                 }
                 frame.localShotsFired = memory::g_process.read<std::int32_t>(
                     pawn + schema::CCSPlayerPawn::m_iShotsFired);
+
+                // Active weapon → classify grenade type. Chain:
+                // pawn → m_pWeaponServices → m_hActiveWeapon → resolve → designer name.
+                const std::uint64_t wpnSvc = memory::g_process.read<std::uint64_t>(
+                    pawn + schema::CCSPlayerPawn::m_pWeaponServices);
+                if (wpnSvc) {
+                    const std::uint32_t hWpn = memory::g_process.read<std::uint32_t>(
+                        wpnSvc + schema::WeaponServices::m_hActiveWeapon);
+                    if (schema::handleValid(hWpn)) {
+                        const std::uint64_t wpn = ent::resolveEntity(schema::handleIndex(hWpn));
+                        if (wpn) {
+                            const std::string wcls = ent::readDesignerName(wpn);
+                            if      (wcls == "weapon_hegrenade")    frame.localHeldGrenade = GT_HE;
+                            else if (wcls == "weapon_flashbang")    frame.localHeldGrenade = GT_FLASH;
+                            else if (wcls == "weapon_smokegrenade") frame.localHeldGrenade = GT_SMOKE;
+                            else if (wcls == "weapon_molotov" ||
+                                     wcls == "weapon_incgrenade")   frame.localHeldGrenade = GT_MOLOTOV;
+                            else if (wcls == "weapon_decoy")        frame.localHeldGrenade = GT_DECOY;
+                        }
+                    }
+                }
             }
             p.name       = ent::readPlayerName(ctrl);
 
@@ -320,12 +386,13 @@ void walkerMain() {
         if (debug::g_verbose.load(std::memory_order_relaxed) &&
             tickEnd - lastDbgStamp >= std::chrono::seconds(2)) {
             lastDbgStamp = tickEnd;
-            std::printf("[snap] highestIdx=%u walkedCtrls=%zu players=%zu enemies=%u "
+            std::printf("[snap] highestIdx=%u walkedCtrls=%zu players=%zu enemies=%u grenades=%zu "
                         "entityList=0x%016llX localCtrl=0x%016llX localPawn=0x%016llX team=%u\n",
                 frame.walkedSlots,
                 controllers.size(),
                 frame.players.size(),
                 frame.enemies,
+                frame.grenades.size(),
                 (unsigned long long)schema::g_globals.entityList,
                 (unsigned long long)frame.localController,
                 (unsigned long long)frame.localPawn,

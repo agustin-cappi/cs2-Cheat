@@ -71,6 +71,8 @@ struct Frame {
     std::int32_t  localShotsFired = 0;     // counter para detectar frame-del-disparo
     math::VEC3    localEyePos{};           // bone head del local (fallback origin+Z64)
     bool          localEyeOk      = false;
+    float         localPitchDeg   = 0.0f;  // viewAngles.pitch (Source: positivo = look DOWN)
+    GrenadeType   localHeldGrenade = GT_UNKNOWN;  // tipo de grenade equipada actualmente
 
     std::vector<Player>   players;
     std::vector<Grenade>  grenades;

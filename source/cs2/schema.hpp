@@ -173,6 +173,12 @@ namespace CCSPlayerPawn {
     constexpr std::ptrdiff_t m_iIDEntIndex           = 0x370C;
     constexpr std::ptrdiff_t m_entitySpottedState    = 0x1EB8;  // EntitySpottedState_t
     constexpr std::ptrdiff_t m_pCameraServices       = 0x1328;  // CPlayer_CameraServices*
+    constexpr std::ptrdiff_t m_pWeaponServices       = 0x12F0;  // CPlayer_WeaponServices*
+}
+
+// CPlayer_WeaponServices — holds active weapon handle.
+namespace WeaponServices {
+    constexpr std::ptrdiff_t m_hActiveWeapon         = 0x60;    // CHandle<C_BasePlayerWeapon>
 }
 
 // CPlayer_CameraServices — contiene el punch angle del weapon kick.

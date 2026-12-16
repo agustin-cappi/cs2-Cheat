@@ -454,6 +454,13 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
               </div>
               <div class="tgl" data-key="nades.showAoe"></div>
             </div>
+            <div class="row">
+              <div class="label-wrap">
+                <span class="label">Preview Throw</span>
+                <span class="hint">Dashed parabolic line pre-throw (no bounces — open sky only)</span>
+              </div>
+              <div class="tgl" data-key="nades.preview"></div>
+            </div>
           </div>
         </section>
 
@@ -1015,6 +1022,7 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
       "nades.enabled":   st.nades && st.nades.enabled,
       "nades.enemyOnly": st.nades && st.nades.enemyOnly,
       "nades.showAoe":   st.nades && st.nades.showAoe,
+      "nades.preview":   st.nades && st.nades.preview,
       "rcs.enabled":    st.rcs && st.rcs.enabled,
       "rcs.requireAimKey": st.rcs && st.rcs.requireAimKey,
       "trig.enabled":   st.trig && st.trig.enabled,

@@ -34,7 +34,10 @@ namespace {
 
 void paintBridge(const overlay::Context& ctx) {
     esp::paint(ctx);
-    grenades::paint(ctx);
+    // grenades::paint(ctx);  // TODO: reactivar cuando tengamos world collision real.
+                              // El trail/preview actual sin BSP se ve feo. La lectura
+                              // de projectile entities sigue viva en el snapshot — el
+                              // radar los pinta top-down que es donde funciona bien.
     offscreen::paint(ctx);
     radar::paint(ctx);
 }

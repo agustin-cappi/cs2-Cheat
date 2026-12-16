@@ -4,9 +4,12 @@
 #include <cmath>
 #include <cstdio>
 
+#include <vector>
+
 #include "../cs2/snapshot.hpp"
 #include "../cs2/schema.hpp"
 #include "../esp/esp.hpp"   // reuso g_teamCheck para esconder aliados
+#include "../grenades/grenades.hpp"  // trails de projectiles live + preview parabolic
 
 namespace radar {
 
@@ -152,6 +155,44 @@ void paint(const overlay::Context& ctx) {
             overlay::drawLine(ctx, px + 3.0f, ay2, px, by2, col, 1.5f);
         }
     }
+
+    // ─── Grenades: trails live + preview parabolic ────────────────────────
+    // Helper para convertir world XY a radar px con clamp.
+    auto worldToRadar = [&](float wx, float wy, float& px, float& py) -> bool {
+        const float dx = wx - local.x;
+        const float dy = wy - local.y;
+        float rx, ry;
+        worldDeltaToRadar(dx, dy, yaw, rotate, rx, ry);
+        px = cx + rx * scale;
+        py = cy - ry * scale;
+        return (px >= x0 && px <= x0 + sizeF && py >= y0 && py <= y0 + sizeF);
+    };
+    auto colorForGrenade = [](cs2::snap::GrenadeType t) -> COLORREF {
+        using namespace cs2::snap;
+        switch (t) {
+            case GT_SMOKE:   return RGB( 90, 200, 240);
+            case GT_HE:      return RGB(255,  80,  60);
+            case GT_FLASH:   return RGB(240, 240, 255);
+            case GT_MOLOTOV: return RGB(255, 150,  40);
+            case GT_DECOY:   return RGB(170, 170, 180);
+            default:         return RGB(200, 200, 200);
+        }
+    };
+
+    // Live grenades: dot por posicion actual.
+    for (const auto& g : snap.grenades) {
+        float px, py;
+        const bool inside = worldToRadar(g.origin.x, g.origin.y, px, py);
+        if (!inside) continue;
+        const COLORREF gcol = colorForGrenade(g.type);
+        overlay::drawCircle(ctx, px, py, 3.5f, RGB(0,0,0), 2.0f);
+        overlay::drawCircle(ctx, px, py, 2.5f, gcol,       1.5f);
+    }
+
+    // Preview parabolic del throw pre-tiro — desactivado hasta que tengamos
+    // world collision real (sin eso diverge en todos los throws con bounces).
+    // Los dots de las live grenades (arriba) siguen activos — eso SI funciona
+    // bien en el top-down y es la info util real.
 }
 
 } // namespace radar

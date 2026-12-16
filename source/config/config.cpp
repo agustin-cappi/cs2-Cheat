@@ -107,6 +107,7 @@ bool applySet(std::string_view key, std::string_view val) {
     else if (key == "nades.enemyOnly")     grenades::g_showEnemyOnly.store(parseBool(val));
     else if (key == "nades.showAoe")       grenades::g_showAoe.store(parseBool(val));
     else if (key == "nades.trailLength")   grenades::g_trailLength.store(toInt(val));
+    else if (key == "nades.preview")       grenades::g_preview.store(parseBool(val));
     // RCS
     else if (key == "rcs.enabled")       rcs::g_enabled.store(parseBool(val));
     else if (key == "rcs.strength")      rcs::g_strength.store(toFloat(val));
@@ -178,6 +179,7 @@ static void writeToFile(const std::wstring& path) {
         "nades.enemyOnly=%d\n"
         "nades.showAoe=%d\n"
         "nades.trailLength=%d\n"
+        "nades.preview=%d\n"
         "# rcs (recoil control)\n"
         "rcs.enabled=%d\n"
         "rcs.strength=%.2f\n"
@@ -221,6 +223,7 @@ static void writeToFile(const std::wstring& path) {
         grenades::g_showEnemyOnly.load() ? 1 : 0,
         grenades::g_showAoe.load()       ? 1 : 0,
         grenades::g_trailLength.load(),
+        grenades::g_preview.load()       ? 1 : 0,
         rcs::g_enabled.load()       ? 1 : 0,
         rcs::g_strength.load(),
         rcs::g_fov.load(),
