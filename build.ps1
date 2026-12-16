@@ -39,6 +39,7 @@ try {
         "source\offscreen\offscreen.cpp",
         "source\rcs\rcs.cpp",
         "source\raycast\raycast.cpp",
+        "source\grenades\grenades.cpp",
         "source\config\config.cpp",
         "source\aimbot\sigmadrift.cpp",
         "source\aimbot\aimbot.cpp",

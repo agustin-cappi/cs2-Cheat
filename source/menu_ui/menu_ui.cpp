@@ -19,6 +19,7 @@
 #include "../cs2/schema.hpp"
 #include "../cs2/snapshot.hpp"
 #include "../math/math.hpp"
+#include "../grenades/grenades.hpp"
 #include "../offscreen/offscreen.hpp"
 #include "../overlay/overlay.hpp"
 #include "../radar/radar.hpp"
@@ -166,6 +167,7 @@ void pushCurrentState() {
         "enabled:%d,rotate:%d,range:%d"
         "},"
         "off:{enabled:%d},"
+        "nades:{enabled:%d,enemyOnly:%d,showAoe:%d},"
         "rcs:{enabled:%d,requireAimKey:%d,strength:%d.%02d,fov:%d,sens:%d.%02d},"
         "trig:{"
         "enabled:%d,key:%d,hitbox:%d,tolerance:%d.%d,"
@@ -196,6 +198,9 @@ void pushCurrentState() {
         radar::g_rotate.load()  ? 1 : 0,
         rrange,
         offscreen::g_enabled.load() ? 1 : 0,
+        grenades::g_enabled.load() ? 1 : 0,
+        grenades::g_showEnemyOnly.load() ? 1 : 0,
+        grenades::g_showAoe.load() ? 1 : 0,
         rcs::g_enabled.load() ? 1 : 0,
         rcs::g_requireAimKey.load() ? 1 : 0,
         rstren / 100, rstren % 100,

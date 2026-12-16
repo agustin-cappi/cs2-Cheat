@@ -33,6 +33,26 @@ struct Player {
     bool          bonesOk    = false;
 };
 
+enum GrenadeType : std::uint8_t {
+    GT_UNKNOWN = 0,
+    GT_HE,
+    GT_FLASH,
+    GT_SMOKE,
+    GT_MOLOTOV,   // molly + incendiary ambos
+    GT_DECOY,
+};
+
+struct Grenade {
+    std::uint64_t entity       = 0;
+    GrenadeType   type         = GT_UNKNOWN;
+    math::VEC3    origin{};
+    bool          isLive       = false;        // true mientras vuela, false al detonar
+    bool          hasDetonated = false;        // smoke: posterior a spawn del smoke volume
+    math::VEC3    detonationPos{};             // solo valido para smoke despues de detonar
+    std::uint8_t  throwerTeam  = 0;
+    bool          thrownByLocal = false;
+};
+
 struct Frame {
     std::chrono::steady_clock::time_point stamp;
     math::VMatrix viewMatrix{};
@@ -52,7 +72,8 @@ struct Frame {
     math::VEC3    localEyePos{};           // bone head del local (fallback origin+Z64)
     bool          localEyeOk      = false;
 
-    std::vector<Player> players;
+    std::vector<Player>   players;
+    std::vector<Grenade>  grenades;
 
     // Diagnostics.
     std::uint32_t pollHz       = 0;

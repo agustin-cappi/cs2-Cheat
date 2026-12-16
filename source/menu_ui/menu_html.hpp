@@ -430,6 +430,31 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
               <div class="tgl" data-key="off.enabled"></div>
             </div>
           </div>
+
+          <div class="panel">
+            <div class="panel-label">// GRENADES</div>
+            <div class="row">
+              <div class="label-wrap">
+                <span class="label">Grenade Tracer</span>
+                <span class="hint">Live path of projectiles in air + AOE circle on detonate</span>
+              </div>
+              <div class="tgl" data-key="nades.enabled"></div>
+            </div>
+            <div class="row">
+              <div class="label-wrap">
+                <span class="label">Enemy Only</span>
+                <span class="hint">Hide your team's grenades (less clutter)</span>
+              </div>
+              <div class="tgl" data-key="nades.enemyOnly"></div>
+            </div>
+            <div class="row">
+              <div class="label-wrap">
+                <span class="label">Show AOE</span>
+                <span class="hint">Draw volume/damage radius circle at landing</span>
+              </div>
+              <div class="tgl" data-key="nades.showAoe"></div>
+            </div>
+          </div>
         </section>
 
         <!-- AIMBOT PAGE -->
@@ -987,6 +1012,9 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
       "radar.enabled": st.radar && st.radar.enabled,
       "radar.rotate":  st.radar && st.radar.rotate,
       "off.enabled":    st.off && st.off.enabled,
+      "nades.enabled":   st.nades && st.nades.enabled,
+      "nades.enemyOnly": st.nades && st.nades.enemyOnly,
+      "nades.showAoe":   st.nades && st.nades.showAoe,
       "rcs.enabled":    st.rcs && st.rcs.enabled,
       "rcs.requireAimKey": st.rcs && st.rcs.requireAimKey,
       "trig.enabled":   st.trig && st.trig.enabled,

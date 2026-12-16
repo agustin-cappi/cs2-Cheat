@@ -47,6 +47,17 @@ bool isControllerClass(const std::string& designerName) {
            designerName == "CCSPlayerController";
 }
 
+cs2::snap::GrenadeType classifyGrenade(const std::string& cls) {
+    // Designer names del server; chequeo case-insensitive por las dudas.
+    if (cls == "smokegrenade_projectile")      return cs2::snap::GT_SMOKE;
+    if (cls == "hegrenade_projectile")         return cs2::snap::GT_HE;
+    if (cls == "flashbang_projectile")         return cs2::snap::GT_FLASH;
+    if (cls == "molotov_projectile" ||
+        cls == "incendiary_grenade_projectile")return cs2::snap::GT_MOLOTOV;
+    if (cls == "decoy_projectile")             return cs2::snap::GT_DECOY;
+    return cs2::snap::GT_UNKNOWN;
+}
+
 void vmPollMain() {
     while (g_running.load(std::memory_order_relaxed)) {
         if (schema::g_globals.viewMatrix) {
@@ -117,17 +128,62 @@ void walkerMain() {
             memory::g_process.read<std::uint32_t>(schema::g_globals.gameEntitySystem + schema::client::dwHighestEntityIndexOfs);
         frame.walkedSlots = highestIdx;
 
-        const std::uint32_t walkCap = std::min<std::uint32_t>(highestIdx + 1, 64u);
-        std::vector<std::uint64_t> controllers;
-        controllers.reserve(walkCap);
+        // Walker en 2 rangos: players (controllers) viven en indices bajos
+        // (0-64); projectiles de grenades spawnean con indices altos durante
+        // el round. 2048 cubre todo caso real sin leer basura.
+        const std::uint32_t ctrlCap     = std::min<std::uint32_t>(highestIdx + 1, 64u);
+        const std::uint32_t grenadeCap  = std::min<std::uint32_t>(highestIdx + 1, 2048u);
 
-        for (std::uint32_t idx = 1; idx < walkCap; ++idx) {
+        std::vector<std::uint64_t> controllers;
+        controllers.reserve(ctrlCap);
+
+        for (std::uint32_t idx = 1; idx < ctrlCap; ++idx) {
             const std::uint64_t entity = ent::resolveEntity(idx);
             if (!entity) continue;
 
             const std::string cls = ent::readDesignerName(entity);
             if (!isControllerClass(cls)) continue;
             controllers.push_back(entity);
+        }
+
+        // Pass dedicado para grenades projectiles — index >= 64 tipicamente.
+        for (std::uint32_t idx = 64; idx < grenadeCap; ++idx) {
+            const std::uint64_t entity = ent::resolveEntity(idx);
+            if (!entity) continue;
+
+            const std::string cls = ent::readDesignerName(entity);
+            const cs2::snap::GrenadeType gt = classifyGrenade(cls);
+            if (gt == cs2::snap::GT_UNKNOWN) continue;
+
+            cs2::snap::Grenade g{};
+            g.entity = entity;
+            g.type   = gt;
+
+            const std::uint64_t node = ent::sceneNodeOf(entity);
+            if (node) {
+                g.origin = ent::originOf(node);
+            }
+
+            g.isLive = memory::g_process.read<bool>(entity + schema::BaseGrenade::m_bIsLive);
+
+            const std::uint32_t thrHandle = memory::g_process.read<std::uint32_t>(
+                entity + schema::BaseGrenade::m_hThrower);
+            if (schema::handleValid(thrHandle)) {
+                const std::uint64_t thrPawn = ent::resolveEntity(schema::handleIndex(thrHandle));
+                if (thrPawn) {
+                    g.throwerTeam  = ent::teamOf(thrPawn);
+                    g.thrownByLocal = (thrPawn == frame.localPawn);
+                }
+            }
+
+            if (gt == cs2::snap::GT_SMOKE) {
+                g.hasDetonated = memory::g_process.read<bool>(
+                    entity + schema::SmokeProjectile::m_bDidSmokeEffect);
+                g.detonationPos = memory::g_process.read<math::VEC3>(
+                    entity + schema::SmokeProjectile::m_vSmokeDetonationPos);
+            }
+
+            frame.grenades.push_back(g);
         }
 
         for (std::uint64_t ctrl : controllers) {

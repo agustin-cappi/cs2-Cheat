@@ -180,6 +180,24 @@ namespace CameraServices {
     constexpr std::ptrdiff_t m_vecCsViewPunchAngle   = 0x48;    // QAngle (pitch, yaw, roll)
 }
 
+// C_BaseGrenade — common a todos los projectile types (HE, flash, smoke, molly).
+namespace BaseGrenade {
+    constexpr std::ptrdiff_t m_bIsLive         = 0x126A;   // bool — true mientras vuela
+    constexpr std::ptrdiff_t m_flDetonateTime  = 0x1270;   // GameTime_t
+    constexpr std::ptrdiff_t m_hThrower        = 0x1290;   // CHandle<C_CSPlayerPawn>
+}
+
+// C_MolotovProjectile — discrimina incendiaria vs molotov.
+namespace MolotovProjectile {
+    constexpr std::ptrdiff_t m_bIsIncGrenade = 0x1348;     // bool
+}
+
+// C_SmokeGrenadeProjectile — detonation position (donde el smoke se queda estatico).
+namespace SmokeProjectile {
+    constexpr std::ptrdiff_t m_vSmokeDetonationPos = 0x1378; // VectorWS
+    constexpr std::ptrdiff_t m_bDidSmokeEffect     = 0x1364; // bool
+}
+
 // EntitySpottedState_t embedded en pawn+0x1EB8.
 namespace EntitySpottedState {
     constexpr std::ptrdiff_t m_bSpotted              = 0x8;  // bool

@@ -17,6 +17,7 @@
 #include "../memory/process.hpp"
 #include "../menu_ui/menu_ui.hpp"
 #include "../overlay/overlay.hpp"
+#include "../grenades/grenades.hpp"
 #include "../offscreen/offscreen.hpp"
 #include "../radar/radar.hpp"
 #include "../rcs/rcs.hpp"
@@ -33,6 +34,7 @@ namespace {
 
 void paintBridge(const overlay::Context& ctx) {
     esp::paint(ctx);
+    grenades::paint(ctx);
     offscreen::paint(ctx);
     radar::paint(ctx);
 }

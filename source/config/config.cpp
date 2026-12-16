@@ -13,6 +13,7 @@
 
 #include "../aimbot/aimbot.hpp"
 #include "../esp/esp.hpp"
+#include "../grenades/grenades.hpp"
 #include "../offscreen/offscreen.hpp"
 #include "../radar/radar.hpp"
 #include "../rcs/rcs.hpp"
@@ -101,6 +102,11 @@ bool applySet(std::string_view key, std::string_view val) {
     else if (key == "radar.range")   radar::g_range.store(toFloat(val));
     // OFF-SCREEN
     else if (key == "off.enabled")   offscreen::g_enabled.store(parseBool(val));
+    // GRENADES
+    else if (key == "nades.enabled")       grenades::g_enabled.store(parseBool(val));
+    else if (key == "nades.enemyOnly")     grenades::g_showEnemyOnly.store(parseBool(val));
+    else if (key == "nades.showAoe")       grenades::g_showAoe.store(parseBool(val));
+    else if (key == "nades.trailLength")   grenades::g_trailLength.store(toInt(val));
     // RCS
     else if (key == "rcs.enabled")       rcs::g_enabled.store(parseBool(val));
     else if (key == "rcs.strength")      rcs::g_strength.store(toFloat(val));
@@ -167,6 +173,11 @@ static void writeToFile(const std::wstring& path) {
         "radar.range=%.0f\n"
         "# off-screen\n"
         "off.enabled=%d\n"
+        "# grenades\n"
+        "nades.enabled=%d\n"
+        "nades.enemyOnly=%d\n"
+        "nades.showAoe=%d\n"
+        "nades.trailLength=%d\n"
         "# rcs (recoil control)\n"
         "rcs.enabled=%d\n"
         "rcs.strength=%.2f\n"
@@ -206,6 +217,10 @@ static void writeToFile(const std::wstring& path) {
         radar::g_rotate.load()      ? 1 : 0,
         radar::g_range.load(),
         offscreen::g_enabled.load() ? 1 : 0,
+        grenades::g_enabled.load()       ? 1 : 0,
+        grenades::g_showEnemyOnly.load() ? 1 : 0,
+        grenades::g_showAoe.load()       ? 1 : 0,
+        grenades::g_trailLength.load(),
         rcs::g_enabled.load()       ? 1 : 0,
         rcs::g_strength.load(),
         rcs::g_fov.load(),
