@@ -38,6 +38,7 @@ try {
         "source\radar\radar.cpp",
         "source\offscreen\offscreen.cpp",
         "source\rcs\rcs.cpp",
+        "source\raycast\raycast.cpp",
         "source\config\config.cpp",
         "source\aimbot\sigmadrift.cpp",
         "source\aimbot\aimbot.cpp",

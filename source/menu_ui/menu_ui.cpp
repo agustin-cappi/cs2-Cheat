@@ -159,7 +159,8 @@ void pushCurrentState() {
         "},"
         "aim:{"
         "enabled:%d,hitbox:%d,aimKey:%d,fov:%d.%d,speed:%d.%d,sens:%d.%02d,"
-        "leadMs:%d,kd:0.%02d,visCheck:%d,boneSmooth:0.%02d"
+        "leadMs:%d,kd:0.%02d,visCheck:%d,boneSmooth:0.%02d,"
+        "pawnOcclusion:%d,pawnBlockerRadius:%d"
         "},"
         "radar:{"
         "enabled:%d,rotate:%d,range:%d"
@@ -189,6 +190,8 @@ void pushCurrentState() {
         kd,
         aimbot::g_visCheck.load() ? 1 : 0,
         bsm,
+        aimbot::g_pawnOcclusion.load() ? 1 : 0,
+        static_cast<int>(aimbot::g_pawnBlockerRadius.load()),
         radar::g_enabled.load() ? 1 : 0,
         radar::g_rotate.load()  ? 1 : 0,
         rrange,

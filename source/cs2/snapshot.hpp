@@ -49,6 +49,8 @@ struct Frame {
     float         localPunchPitch = 0.0f;  // grados — weapon kick acumulado (QAngle.x)
     float         localPunchYaw   = 0.0f;  // grados — weapon kick acumulado (QAngle.y)
     std::int32_t  localShotsFired = 0;     // counter para detectar frame-del-disparo
+    math::VEC3    localEyePos{};           // bone head del local (fallback origin+Z64)
+    bool          localEyeOk      = false;
 
     std::vector<Player> players;
 

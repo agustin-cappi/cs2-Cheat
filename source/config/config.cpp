@@ -93,6 +93,8 @@ bool applySet(std::string_view key, std::string_view val) {
     else if (key == "aim.kd")        aimbot::g_kd.store(toFloat(val));
     else if (key == "aim.visCheck")  aimbot::g_visCheck.store(parseBool(val));
     else if (key == "aim.boneSmooth") aimbot::g_boneSmooth.store(toFloat(val));
+    else if (key == "aim.pawnOcclusion")    aimbot::g_pawnOcclusion.store(parseBool(val));
+    else if (key == "aim.pawnBlockerRadius") aimbot::g_pawnBlockerRadius.store(toFloat(val));
     // RADAR
     else if (key == "radar.enabled") radar::g_enabled.store(parseBool(val));
     else if (key == "radar.rotate")  radar::g_rotate.store(parseBool(val));
@@ -157,6 +159,8 @@ static void writeToFile(const std::wstring& path) {
         "aim.kd=%.3f\n"
         "aim.visCheck=%d\n"
         "aim.boneSmooth=%.2f\n"
+        "aim.pawnOcclusion=%d\n"
+        "aim.pawnBlockerRadius=%.1f\n"
         "# radar\n"
         "radar.enabled=%d\n"
         "radar.rotate=%d\n"
@@ -196,6 +200,8 @@ static void writeToFile(const std::wstring& path) {
         aimbot::g_kd.load(),
         aimbot::g_visCheck.load()   ? 1 : 0,
         aimbot::g_boneSmooth.load(),
+        aimbot::g_pawnOcclusion.load() ? 1 : 0,
+        aimbot::g_pawnBlockerRadius.load(),
         radar::g_enabled.load()     ? 1 : 0,
         radar::g_rotate.load()      ? 1 : 0,
         radar::g_range.load(),

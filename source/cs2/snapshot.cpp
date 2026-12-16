@@ -167,6 +167,15 @@ void walkerMain() {
                 frame.localOrigin = p.origin;
                 frame.localHealth = p.health;
                 frame.localAlive  = (p.health > 0 && p.lifeState == 0);
+                // Local eye position: usamos el bone head (6) si bonesOk, sino
+                // fallback origin + 64u (standing eye height aprox).
+                if (p.bonesOk) {
+                    frame.localEyePos = p.bones[schema::Bones::head];
+                    frame.localEyeOk  = true;
+                } else {
+                    frame.localEyePos = math::VEC3{ p.origin.x, p.origin.y, p.origin.z + 64.0f };
+                    frame.localEyeOk  = false;
+                }
 
                 // RCS: leer punch angle acumulado del arma + shots fired counter.
                 // Chain: pawn → CameraServices* → m_vecCsViewPunchAngle (QAngle).

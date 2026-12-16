@@ -476,6 +476,21 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
               </div>
               <div class="tgl" data-key="aim.visCheck"></div>
             </div>
+            <div class="row">
+              <div class="label-wrap">
+                <span class="label">Pawn Occlusion</span>
+                <span class="hint">Skip candidates when another enemy is between you and them</span>
+              </div>
+              <div class="tgl" data-key="aim.pawnOcclusion"></div>
+            </div>
+            <div class="slider-row">
+              <div class="label-wrap">
+                <span class="label">Blocker Radius</span>
+                <span class="hint">Torso radius (u) for the occlusion ray — 24 default</span>
+              </div>
+              <input type="range" min="10" max="48" step="1" data-key="aim.pawnBlockerRadius">
+              <span class="val" data-val-for="aim.pawnBlockerRadius">24</span>
+            </div>
           </div>
 
           <div class="panel">
@@ -968,6 +983,7 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
       "esp.teamCheck": st.esp && st.esp.teamCheck,
       "aim.enabled":   st.aim && st.aim.enabled,
       "aim.visCheck":  st.aim && st.aim.visCheck,
+      "aim.pawnOcclusion": st.aim && st.aim.pawnOcclusion,
       "radar.enabled": st.radar && st.radar.enabled,
       "radar.rotate":  st.radar && st.radar.rotate,
       "off.enabled":    st.off && st.off.enabled,
@@ -1009,6 +1025,7 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
       "aim.leadMs":       st.aim && st.aim.leadMs,
       "aim.kd":           st.aim && st.aim.kd,
       "aim.boneSmooth":   st.aim && st.aim.boneSmooth,
+      "aim.pawnBlockerRadius": st.aim && st.aim.pawnBlockerRadius,
       "radar.range":      st.radar && st.radar.range,
       "rcs.strength":     st.rcs && st.rcs.strength,
       "rcs.fov":          st.rcs && st.rcs.fov,

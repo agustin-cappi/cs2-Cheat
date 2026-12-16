@@ -49,6 +49,13 @@ inline std::atomic<bool>  g_visCheck   { false };
 //  1.0 = no smoothing (raw bone).  0.7 = light default.  0.5 = pesado.
 inline std::atomic<float> g_boneSmooth { 0.7f };
 
+// Pawn occlusion gate: ray desde local eye → candidate target. Si pasa a
+// menos de g_pawnBlockerRadius de otro enemy vivo, skip el candidate (hay
+// alguien en el medio). No cubre pared del mapa, pero elimina el caso comun
+// de stacks apilados en 5v5.
+inline std::atomic<bool>  g_pawnOcclusion     { false };
+inline std::atomic<float> g_pawnBlockerRadius { 24.0f };
+
 // Cicla el aim key entre opciones comunes. El heartbeat del ESP muestra cual
 // esta activo. Llamado desde menu.cpp con F11.
 void cycleAimKey();

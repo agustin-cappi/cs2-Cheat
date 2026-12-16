@@ -12,6 +12,7 @@
 #include "../math/math.hpp"
 #include "../memory/process.hpp"
 #include "../overlay/overlay.hpp"
+#include "../raycast/raycast.hpp"
 #include "sigmadrift.hpp"
 
 #ifndef M_PI_F
@@ -251,7 +252,9 @@ void tick() {
     int   centerSnapIdx   = -1;
     float centerSnapScore = FLT_MAX;
 
-    const bool visCheck = g_visCheck.load(std::memory_order_relaxed);
+    const bool  visCheck       = g_visCheck.load(std::memory_order_relaxed);
+    const bool  pawnOccCheck   = g_pawnOcclusion.load(std::memory_order_relaxed);
+    const float pawnOccRadius  = g_pawnBlockerRadius.load(std::memory_order_relaxed);
 
     for (std::size_t i = 0; i < snap.players.size(); ++i) {
         const auto& p = snap.players[i];
@@ -260,6 +263,9 @@ void tick() {
         if (!p.bonesOk)                           continue;
         if (p.team == snap.localTeam)             continue;
         if (visCheck && !p.spotted)               continue;
+        if (pawnOccCheck && raycast::blockedByOtherPawn(
+                snap, p.pawn, snap.localEyePos,
+                p.bones[cs2::schema::Bones::spine_2], pawnOccRadius)) continue;
 
         const Choice choice = (p.pawn == g_lockedPawn) ? g_lockedBone : menuChoice;
         const int boneIdx   = resolveBoneIndex(choice);
