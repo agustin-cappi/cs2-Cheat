@@ -144,6 +144,7 @@ void pushCurrentState() {
     const int sens   = static_cast<int>(aimbot::g_sensitivity.load() * 100);
     const int lead   = static_cast<int>(aimbot::g_leadMs.load());
     const int kd     = static_cast<int>(aimbot::g_kd.load() * 100);
+    const int bsm    = static_cast<int>(aimbot::g_boneSmooth.load() * 100);
     const int rrange = static_cast<int>(radar::g_range.load());
     const int ttol   = static_cast<int>(trigger::g_toleranceP.load() * 10);
     const int rstren = static_cast<int>(rcs::g_strength.load() * 100);
@@ -158,7 +159,7 @@ void pushCurrentState() {
         "},"
         "aim:{"
         "enabled:%d,hitbox:%d,aimKey:%d,fov:%d.%d,speed:%d.%d,sens:%d.%02d,"
-        "leadMs:%d,kd:0.%02d,visCheck:%d"
+        "leadMs:%d,kd:0.%02d,visCheck:%d,boneSmooth:0.%02d"
         "},"
         "radar:{"
         "enabled:%d,rotate:%d,range:%d"
@@ -187,6 +188,7 @@ void pushCurrentState() {
         lead,
         kd,
         aimbot::g_visCheck.load() ? 1 : 0,
+        bsm,
         radar::g_enabled.load() ? 1 : 0,
         radar::g_rotate.load()  ? 1 : 0,
         rrange,

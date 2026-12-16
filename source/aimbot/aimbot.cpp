@@ -66,6 +66,8 @@ bool              g_flickArmed   = false;
 //     Comparando Frame.stamp detectamos frames repetidos y skip.
 math::VEC3        g_prevBoneW{};
 math::VEC3        g_boneVelFilt{};
+math::VEC3        g_boneSmoothed{};   // EMA del rawBoneW
+bool              g_boneSmoothInit = false;
 clock::time_point g_prevBoneTs{};
 int               g_prevBoneIdx = -1;
 std::chrono::steady_clock::time_point g_prevSnapStamp{};
@@ -127,14 +129,16 @@ inline bool keyHeldNow(int vk) {
 }
 
 void resetLock() {
-    g_lockedPawn    = 0;
-    g_stickyTicks   = 0;
-    g_flickArmed    = false;
-    g_prevBoneTs    = clock::time_point{};
-    g_boneVelFilt   = math::VEC3{};
-    g_prevBoneIdx   = -1;
-    g_prevSnapStamp = clock::time_point{};
-    g_prevErrValid  = false;
+    g_lockedPawn     = 0;
+    g_stickyTicks    = 0;
+    g_flickArmed     = false;
+    g_prevBoneTs     = clock::time_point{};
+    g_boneVelFilt    = math::VEC3{};
+    g_boneSmoothed   = math::VEC3{};
+    g_boneSmoothInit = false;
+    g_prevBoneIdx    = -1;
+    g_prevSnapStamp  = clock::time_point{};
+    g_prevErrValid   = false;
 }
 
 struct KeyOption {
@@ -333,7 +337,23 @@ void tick() {
     const bool       freshLock    = (chosen.pawn != prevLockedPawn);
     const bool       boneSwitched = (finalBoneIdx != g_prevBoneIdx);
     const bool       staleSnap    = (snap.stamp == g_prevSnapStamp);
-    const math::VEC3 rawBoneW     = chosen.bones[finalBoneIdx];
+    math::VEC3       rawBoneW     = chosen.bones[finalBoneIdx];
+
+    // ─── EMA smoothing del bone world-space ───────────────────────────────
+    // Alpha = peso al sample nuevo. 1.0 = raw (off), 0.7 default, 0.5 pesado.
+    // Reset en lock/bone change para arrancar en el nuevo sample sin arrastre.
+    const float sm = g_boneSmooth.load(std::memory_order_relaxed);
+    if (sm < 0.999f) {
+        if (freshLock || boneSwitched || !g_boneSmoothInit) {
+            g_boneSmoothed   = rawBoneW;
+            g_boneSmoothInit = true;
+        } else if (!staleSnap) {
+            g_boneSmoothed.x = sm * rawBoneW.x + (1.0f - sm) * g_boneSmoothed.x;
+            g_boneSmoothed.y = sm * rawBoneW.y + (1.0f - sm) * g_boneSmoothed.y;
+            g_boneSmoothed.z = sm * rawBoneW.z + (1.0f - sm) * g_boneSmoothed.z;
+        }
+        rawBoneW = g_boneSmoothed;
+    }
 
     // ─── Velocity prediction (lead) ───────────────────────────────────────
     // Estimamos vel del bone en world-space entre tick previo y actual,

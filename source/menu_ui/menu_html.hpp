@@ -536,6 +536,14 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
               <input type="range" min="0" max="0.5" step="0.01" data-key="aim.kd">
               <span class="val" data-val-for="aim.kd">0.15</span>
             </div>
+            <div class="slider-row">
+              <div class="label-wrap">
+                <span class="label">Bone Smoothing</span>
+                <span class="hint">1.0 = raw (off), 0.7 default, 0.5 heavy. Kills skeletal jitter.</span>
+              </div>
+              <input type="range" min="0.3" max="1.0" step="0.05" data-key="aim.boneSmooth">
+              <span class="val" data-val-for="aim.boneSmooth">0.70</span>
+            </div>
           </div>
         </section>
 
@@ -1000,6 +1008,7 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
       "aim.sens":         st.aim && st.aim.sens,
       "aim.leadMs":       st.aim && st.aim.leadMs,
       "aim.kd":           st.aim && st.aim.kd,
+      "aim.boneSmooth":   st.aim && st.aim.boneSmooth,
       "radar.range":      st.radar && st.radar.range,
       "rcs.strength":     st.rcs && st.rcs.strength,
       "rcs.fov":          st.rcs && st.rcs.fov,

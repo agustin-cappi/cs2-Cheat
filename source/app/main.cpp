@@ -132,19 +132,27 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
 
     splash::finishOk(L"ESP activo. INS menú | F9 aim | END salir", 1500);
 
+    // Main loop a 500Hz (2ms tick). Aim / RCS / trigger corren cada tick para
+    // minimizar staleness vs el snapshot (~125Hz). Menu WebView2 message pump
+    // bajamos a ~50Hz (cada 10 ticks) — mas que suficiente para UI responsive
+    // sin gastar la pump COM en vacio. Config::tick es cheap (atomic check),
+    // corre cada tick. km::find_process cada 100 ticks (200ms) — no vale la
+    // pena hacerlo mas frecuente.
     auto next = std::chrono::steady_clock::now();
+    std::uint64_t loopTick = 0;
     while (true) {
         if (GetAsyncKeyState(VK_END) & 0x8000) break;
-        if (!km::find_process(kProcessName.c_str())) break;
+        if ((loopTick % 100) == 0 && !km::find_process(kProcessName.c_str())) break;
 
         menu::handleKeys();
         aimbot::tick();
         rcs::tick();
         trigger::tick();
-        menu_ui::tick();
+        if ((loopTick % 10) == 0) menu_ui::tick();
         config::tick();
 
-        next += std::chrono::milliseconds(10);
+        ++loopTick;
+        next += std::chrono::milliseconds(2);
         std::this_thread::sleep_until(next);
     }
 

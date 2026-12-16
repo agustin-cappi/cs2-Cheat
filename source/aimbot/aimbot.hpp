@@ -43,6 +43,12 @@ inline std::atomic<float> g_kd         { 0.15f };
 // para no cambiar el comportamiento historico sin opt-in.
 inline std::atomic<bool>  g_visCheck   { false };
 
+// EMA smoothing del bone position world-space antes del vel estimation y
+// final aim target. Mata el jitter sub-pixel del skeletal interp (1-2 px de
+// temblor fino incluso con el player quieto) sin agregar latencia perceptible.
+//  1.0 = no smoothing (raw bone).  0.7 = light default.  0.5 = pesado.
+inline std::atomic<float> g_boneSmooth { 0.7f };
+
 // Cicla el aim key entre opciones comunes. El heartbeat del ESP muestra cual
 // esta activo. Llamado desde menu.cpp con F11.
 void cycleAimKey();

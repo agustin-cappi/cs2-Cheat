@@ -92,6 +92,7 @@ bool applySet(std::string_view key, std::string_view val) {
     else if (key == "aim.leadMs")    aimbot::g_leadMs.store(toFloat(val));
     else if (key == "aim.kd")        aimbot::g_kd.store(toFloat(val));
     else if (key == "aim.visCheck")  aimbot::g_visCheck.store(parseBool(val));
+    else if (key == "aim.boneSmooth") aimbot::g_boneSmooth.store(toFloat(val));
     // RADAR
     else if (key == "radar.enabled") radar::g_enabled.store(parseBool(val));
     else if (key == "radar.rotate")  radar::g_rotate.store(parseBool(val));
@@ -155,6 +156,7 @@ static void writeToFile(const std::wstring& path) {
         "aim.leadMs=%.1f\n"
         "aim.kd=%.3f\n"
         "aim.visCheck=%d\n"
+        "aim.boneSmooth=%.2f\n"
         "# radar\n"
         "radar.enabled=%d\n"
         "radar.rotate=%d\n"
@@ -193,6 +195,7 @@ static void writeToFile(const std::wstring& path) {
         aimbot::g_leadMs.load(),
         aimbot::g_kd.load(),
         aimbot::g_visCheck.load()   ? 1 : 0,
+        aimbot::g_boneSmooth.load(),
         radar::g_enabled.load()     ? 1 : 0,
         radar::g_rotate.load()      ? 1 : 0,
         radar::g_range.load(),
