@@ -713,13 +713,29 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
         <!-- STATUS PAGE -->
         <section class="page" data-page="status">
           <div class="section-title">Status</div>
-          <div class="section-subtitle">Runtime telemetry</div>
+          <div class="section-subtitle">Live runtime telemetry &mdash; 2 Hz push from host</div>
           <div class="panel">
-            <div class="panel-label">// RUNTIME</div>
+            <div class="panel-label">// PIPELINE</div>
             <div class="status-grid">
-              <div class="stat"><span class="k">walker</span><span class="v">125 Hz</span></div>
-              <div class="stat"><span class="k">overlay</span><span class="v">60 FPS</span></div>
-              <div class="stat"><span class="k">bones</span><span class="v">OK</span></div>
+              <div class="stat"><span class="k">overlay FPS</span><span class="v" id="t-fps">--</span></div>
+              <div class="stat"><span class="k">walker Hz</span><span class="v" id="t-hz">--</span></div>
+              <div class="stat"><span class="k">snap age</span><span class="v" id="t-snapage">--</span></div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-label">// WORLD</div>
+            <div class="status-grid">
+              <div class="stat"><span class="k">players</span><span class="v" id="t-players">--</span></div>
+              <div class="stat"><span class="k">enemies</span><span class="v" id="t-enemies">--</span></div>
+              <div class="stat"><span class="k">visible</span><span class="v" id="t-visible">--</span></div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-label">// LOCAL PLAYER</div>
+            <div class="status-grid">
+              <div class="stat"><span class="k">hp</span><span class="v" id="t-hp">--</span></div>
+              <div class="stat"><span class="k">team</span><span class="v" id="t-team">--</span></div>
+              <div class="stat"><span class="k">state</span><span class="v" id="t-state">--</span></div>
             </div>
           </div>
           <div class="panel">
@@ -1032,6 +1048,22 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
       sel.setAttribute("data-risk", "custom");
       document.getElementById("preset-hint").textContent = "Custom — manual tuning";
     }
+  };
+
+  // ----- Live telemetry push from host -----
+  const TEAM_NAMES = { 0: "SPEC", 1: "SPEC", 2: "T", 3: "CT" };
+  const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  window.applyTelemetry = function(t) {
+    if (!t) return;
+    setText("t-fps",     (t.fps     != null) ? t.fps     : "--");
+    setText("t-hz",      (t.hz      != null) ? t.hz      : "--");
+    setText("t-snapage", (t.snapAgeMs != null) ? t.snapAgeMs + " ms" : "--");
+    setText("t-players", (t.players != null) ? t.players : "--");
+    setText("t-enemies", (t.enemies != null) ? t.enemies : "--");
+    setText("t-visible", (t.visible != null) ? t.visible : "--");
+    setText("t-hp",      (t.localHp != null) ? t.localHp : "--");
+    setText("t-team",    (t.localTeam != null) ? (TEAM_NAMES[t.localTeam] || t.localTeam) : "--");
+    setText("t-state",   (t.localAlive != null) ? (t.localAlive ? "ALIVE" : "DEAD") : "--");
   };
 
   // Avisar al host que el DOM esta listo para recibir el estado.

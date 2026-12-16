@@ -16,10 +16,16 @@
 #include "../aimbot/aimbot.hpp"
 #include "../config/config.hpp"
 #include "../esp/esp.hpp"
+#include "../cs2/schema.hpp"
+#include "../cs2/snapshot.hpp"
+#include "../math/math.hpp"
 #include "../offscreen/offscreen.hpp"
+#include "../overlay/overlay.hpp"
 #include "../radar/radar.hpp"
 #include "../rcs/rcs.hpp"
 #include "../trigger/trigger.hpp"
+
+#include <chrono>
 
 #pragma comment(lib, "ole32.lib")
 
@@ -96,6 +102,11 @@ void applyCommand(std::string_view op, std::string_view key, std::string_view va
 }
 
 void pushCurrentState();
+void pushTelemetry();
+
+using telemetry_clock = std::chrono::steady_clock;
+telemetry_clock::time_point g_lastTelemetry{};
+constexpr auto kTelemetryInterval = std::chrono::milliseconds(500);
 
 void dispatchMessage(const std::wstring& wmsg) {
     const std::string msg = wideToUtf8(wmsg.c_str());
@@ -193,6 +204,65 @@ void pushCurrentState() {
         trigger::g_burstMs.load(),
         trigger::g_cooldownMs.load(),
         trigger::g_visCheck.load() ? 1 : 0
+    );
+
+    const std::wstring wjs = utf8ToWide(buf);
+    g_webview->ExecuteScript(wjs.c_str(), nullptr);
+}
+
+// Telemetria live — se pushea cada 500ms mientras el menu este visible. Datos
+// derivados del snapshot actual + metrics del overlay; cheap de computar.
+void pushTelemetry() {
+    if (!g_webview) return;
+
+    const cs2::snap::Frame snap = cs2::snap::Frame::get();
+
+    // FPS del overlay desde el loop time promediado (EMA).
+    const float loopUs = overlay::g_metrics.loop_us.load();
+    const int   fps    = (loopUs > 10.0f) ? static_cast<int>(1'000'000.0f / loopUs) : 0;
+
+    // Snap age en ms vs el stamp del frame leido.
+    const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - snap.stamp).count();
+    const int snapAgeMs = static_cast<int>(age);
+
+    // Enemies visibles: w2s succeeds + dentro screen + vivo + enemigo.
+    const int sw = overlay::g_overlay.width();
+    const int sh = overlay::g_overlay.height();
+    int visible = 0;
+    if (sw > 0 && sh > 0) {
+        using namespace cs2::schema::Bones;
+        const float fsw = static_cast<float>(sw);
+        const float fsh = static_cast<float>(sh);
+        for (const auto& p : snap.players) {
+            if (p.isLocal || p.pawn == 0)         continue;
+            if (p.health <= 0 || p.dormant)       continue;
+            if (p.team == snap.localTeam)         continue;
+            if (!p.bonesOk)                       continue;
+            math::VEC2 sp{};
+            if (math::worldToScreen(snap.viewMatrix, p.bones[spine_2], fsw, fsh, sp) &&
+                sp.x > 0 && sp.x < fsw && sp.y > 0 && sp.y < fsh) {
+                ++visible;
+            }
+        }
+    }
+
+    char buf[512];
+    std::snprintf(buf, sizeof(buf),
+        "window.applyTelemetry({"
+        "fps:%d,hz:%u,snapAgeMs:%d,"
+        "players:%zu,enemies:%u,visible:%d,"
+        "localHp:%d,localTeam:%u,localAlive:%d"
+        "});",
+        fps,
+        snap.pollHz,
+        snapAgeMs,
+        snap.players.size(),
+        snap.enemies,
+        visible,
+        snap.localHealth,
+        static_cast<unsigned>(snap.localTeam),
+        snap.localAlive ? 1 : 0
     );
 
     const std::wstring wjs = utf8ToWide(buf);
@@ -478,6 +548,17 @@ void tick() {
     while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
+    }
+
+    // Telemetry push cada 500ms — solo cuando el menu es visible y el webview
+    // ya recibio el ready inicial. Nunca al arranque para no spamear antes
+    // que el DOM este listo.
+    if (g_ready.load() && g_visible.load()) {
+        const auto now = telemetry_clock::now();
+        if (now - g_lastTelemetry >= kTelemetryInterval) {
+            pushTelemetry();
+            g_lastTelemetry = now;
+        }
     }
 }
 
