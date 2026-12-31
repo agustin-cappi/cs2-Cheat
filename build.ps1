@@ -64,7 +64,7 @@ try {
 
     $libs = @(
         "-luser32", "-lgdi32", "-lshcore", "-lshlwapi", "-ladvapi32", "-lwinmm",
-        "-lole32", "-luuid",
+        "-lole32", "-luuid", "-loleaut32", "-lwbemuuid",
         "-ld3d11", "-ldxgi", "-ldcomp", "-ld2d1", "-ldwrite"
     )
 

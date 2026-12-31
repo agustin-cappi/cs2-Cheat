@@ -2,10 +2,17 @@
 
 #include <windows.h>
 #include <shlwapi.h>
+#include <objbase.h>
+#include <oleauto.h>
+#include <wbemidl.h>
 
 #include <cstdio>
 #include <string>
 #include <vector>
+
+#pragma comment(lib, "ole32")
+#pragma comment(lib, "oleaut32")
+#pragma comment(lib, "wbemuuid")
 
 namespace bootstrap {
 
@@ -124,6 +131,93 @@ DWORD runKdMapper(const std::wstring& dir) {
     return code;
 }
 
+// Lee Win32_DeviceGuard.VirtualizationBasedSecurityStatus via WMI in-process.
+// Devuelve 0 (off), 1 (configured no running) o 2 (running). 0 tambien en
+// cualquier error. Via COM: cero spawn de procesos, cero rastro en event log.
+DWORD queryVbsStatus() {
+    DWORD result = 0;
+    HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    const bool shouldUninit = (hr == S_OK);
+    if (FAILED(hr) && hr != RPC_E_CHANGED_MODE && hr != S_FALSE) return 0;
+
+    IWbemLocator* loc = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_IWbemLocator, reinterpret_cast<void**>(&loc))) || !loc) {
+        if (shouldUninit) CoUninitialize();
+        return 0;
+    }
+
+    IWbemServices* svc = nullptr;
+    BSTR ns = SysAllocString(L"ROOT\\Microsoft\\Windows\\DeviceGuard");
+    hr = loc->ConnectServer(ns, nullptr, nullptr, nullptr, 0, nullptr, nullptr, &svc);
+    SysFreeString(ns);
+    loc->Release();
+    if (FAILED(hr) || !svc) {
+        if (shouldUninit) CoUninitialize();
+        return 0;
+    }
+
+    CoSetProxyBlanket(svc, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, nullptr,
+        RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,
+        nullptr, EOAC_NONE);
+
+    BSTR lang  = SysAllocString(L"WQL");
+    BSTR query = SysAllocString(
+        L"SELECT VirtualizationBasedSecurityStatus FROM Win32_DeviceGuard");
+    IEnumWbemClassObject* en = nullptr;
+    hr = svc->ExecQuery(lang, query,
+        WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY,
+        nullptr, &en);
+    SysFreeString(lang);
+    SysFreeString(query);
+    svc->Release();
+    if (FAILED(hr) || !en) {
+        if (shouldUninit) CoUninitialize();
+        return 0;
+    }
+
+    IWbemClassObject* obj = nullptr;
+    ULONG ret = 0;
+    if (SUCCEEDED(en->Next(2000, 1, &obj, &ret)) && ret == 1 && obj) {
+        VARIANT vt;
+        VariantInit(&vt);
+        if (SUCCEEDED(obj->Get(L"VirtualizationBasedSecurityStatus", 0, &vt, nullptr, nullptr))) {
+            if      (vt.vt == VT_I4)  result = static_cast<DWORD>(vt.lVal);
+            else if (vt.vt == VT_UI4) result = vt.ulVal;
+            else if (vt.vt == VT_I2)  result = static_cast<DWORD>(vt.iVal);
+            else if (vt.vt == VT_UI2) result = vt.uiVal;
+        }
+        VariantClear(&vt);
+        obj->Release();
+    }
+    en->Release();
+    if (shouldUninit) CoUninitialize();
+    return result;
+}
+
+// bcdedit /set hypervisorlaunchtype off. Requiere admin (ya lo somos por
+// manifest). El cambio toma efecto al proximo reboot — no destruye el
+// hypervisor en vivo, solo evita que arranque la proxima vez.
+bool disableHypervisorLaunch() {
+    STARTUPINFOW si{}; si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    std::wstring cmd = L"bcdedit.exe /set hypervisorlaunchtype off";
+    std::vector<wchar_t> buf(cmd.begin(), cmd.end());
+    buf.push_back(L'\0');
+    if (!CreateProcessW(nullptr, buf.data(), nullptr, nullptr, FALSE,
+                        CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        std::printf("[bootstrap] bcdedit CreateProcess fail win=%lu\n", GetLastError());
+        return false;
+    }
+    WaitForSingleObject(pi.hProcess, 5000);
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    std::printf("[bootstrap] bcdedit exit=%lu\n", code);
+    return code == 0;
+}
+
 } // namespace
 
 Result prepareSystem() {
@@ -172,6 +266,54 @@ Result prepareSystem() {
             MB_ICONINFORMATION | MB_YESNO | MB_DEFBUTTON1);
         if (choice == IDYES) {
             // Necesito SE_SHUTDOWN_NAME privilege (que ya tenemos por admin).
+            HANDLE tok = nullptr;
+            if (OpenProcessToken(GetCurrentProcess(),
+                    TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &tok)) {
+                TOKEN_PRIVILEGES tp{};
+                tp.PrivilegeCount = 1;
+                LookupPrivilegeValueW(nullptr, SE_SHUTDOWN_NAME,
+                                      &tp.Privileges[0].Luid);
+                tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+                AdjustTokenPrivileges(tok, FALSE, &tp, 0, nullptr, nullptr);
+                CloseHandle(tok);
+            }
+            InitiateSystemShutdownExW(nullptr,
+                const_cast<LPWSTR>(L"Aplicando cambios del cheat"),
+                5, TRUE, TRUE, SHTDN_REASON_MINOR_RECONFIG);
+        }
+        return Result::NeedsReboot;
+    }
+
+    // --- Check 1b: VBS runtime status (hypervisor activo) ---
+    // Los registry keys de HVCI/VDB pueden decir 0 pero si el hypervisor de
+    // Windows arranco (default en Win11 moderno con hypervisorlaunchtype=auto),
+    // VBS sigue corriendo a nivel kernel y bloquea el map del driver vulnerable
+    // — kd2 sale con exit -1. Lo chequeamos via WMI y apagamos el hypervisor
+    // en el BCD, pidiendo reboot para que tome efecto.
+    const DWORD vbs = queryVbsStatus();
+    std::printf("[bootstrap] vbs status=%lu (0=off 1=configured 2=running)\n", vbs);
+
+    if (vbs != 0) {
+        if (!disableHypervisorLaunch()) {
+            MessageBoxW(nullptr,
+                L"VBS esta activo pero no pude ejecutar bcdedit para apagarlo. "
+                L"Ejecuta manualmente en una PowerShell admin:\n\n"
+                L"  bcdedit /set hypervisorlaunchtype off\n\n"
+                L"y despues reinicia.",
+                L"cc - bootstrap", MB_ICONERROR | MB_OK);
+            return Result::MapFailed;
+        }
+        const int choice = MessageBoxW(nullptr,
+            L"El hypervisor de Windows esta corriendo y mantiene VBS activo, "
+            L"lo que bloquea el map del driver.\n\n"
+            L"Ya lo apague en el BCD. Para que Windows lo aplique necesito "
+            L"rebootear.\n\n"
+            L"Para recuperar Hyper-V / WSL2 / Sandbox mas adelante:\n"
+            L"  bcdedit /set hypervisorlaunchtype auto\n\n"
+            L"\u00bfRebootear ahora?",
+            L"cc - reboot requerido",
+            MB_ICONINFORMATION | MB_YESNO | MB_DEFBUTTON1);
+        if (choice == IDYES) {
             HANDLE tok = nullptr;
             if (OpenProcessToken(GetCurrentProcess(),
                     TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &tok)) {
