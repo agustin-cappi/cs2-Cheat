@@ -12,12 +12,12 @@ BEGIN
   BEGIN
     BLOCK "040904b0"
     BEGIN
-      VALUE "CompanyName",      "CS2"
-      VALUE "FileDescription",  "CS2 ESP"
+      VALUE "CompanyName",      "Cerbero Corps"
+      VALUE "FileDescription",  "Cerbero Corps CS2"
       VALUE "FileVersion",      "1.0.0.0"
-      VALUE "InternalName",     "cs2_cheat"
-      VALUE "OriginalFilename", "cs2_cheat.exe"
-      VALUE "ProductName",      "CS2 ESP"
+      VALUE "InternalName",     "cc_cs2"
+      VALUE "OriginalFilename", "cc_cs2.exe"
+      VALUE "ProductName",      "Cerbero Corps CS2"
       VALUE "ProductVersion",   "1.0.0.0"
     END
   END

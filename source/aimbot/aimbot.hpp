@@ -3,8 +3,8 @@
 #include <atomic>
 #include <cstdint>
 
-// Aimbot externo con humanizacion SIGMADRIFT. Movimiento del mouse via
-// km::Move_mouse del driver — jamas SendInput / mouse_event.
+// Aimbot externo con humanizacion SIGMADRIFT. Movimiento del mouse via el
+// mouse driver (zhang-wei.sys) — jamas SendInput / mouse_event.
 //
 // Config via los atomics de abajo (expuestos para que el menu los togglee).
 // Flow por tick: target selection por FOV + HP → bone pick 23/57/20

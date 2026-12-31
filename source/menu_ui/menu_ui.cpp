@@ -20,10 +20,12 @@
 #include "../cs2/snapshot.hpp"
 #include "../math/math.hpp"
 #include "../grenades/grenades.hpp"
+#include "../grenade_prediction/grenade_prediction.hpp"
 #include "../offscreen/offscreen.hpp"
 #include "../overlay/overlay.hpp"
 #include "../radar/radar.hpp"
 #include "../rcs/rcs.hpp"
+#include "../stealth/stealth.hpp"
 #include "../trigger/trigger.hpp"
 
 #include <chrono>
@@ -40,8 +42,9 @@ using PFN_CreateCoreWebView2EnvironmentWithOptions = HRESULT (STDMETHODCALLTYPE 
     ICoreWebView2EnvironmentOptions* environmentOptions,
     ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler* environmentCreatedHandler);
 
-constexpr wchar_t kWindowClass[] = L"cs2_menu_ui_wnd";
-constexpr wchar_t kWindowTitle[] = L"CS2 ESP";
+// kWindowClass viene de stealth::menuClass() — randomizado por run.
+// Titulo vacio: nada que un GetWindowText pueda matchear.
+constexpr wchar_t kWindowTitle[] = L"";
 constexpr int     kWinWidth      = 900;
 constexpr int     kWinHeight     = 600;
 
@@ -151,6 +154,7 @@ void pushCurrentState() {
     const int rstren = static_cast<int>(rcs::g_strength.load() * 100);
     const int rfov   = static_cast<int>(rcs::g_fov.load());
     const int rsens  = static_cast<int>(rcs::g_sens.load() * 100);
+    const int npLw   = static_cast<int>(grenade_prediction::g_lineWidth.load() * 10);
 
     // Hand-built JSON — chico, sin libs. Floats con 1-2 decimales via /10 o /100.
     std::snprintf(buf, sizeof(buf),
@@ -168,6 +172,7 @@ void pushCurrentState() {
         "},"
         "off:{enabled:%d},"
         "nades:{enabled:%d,enemyOnly:%d,showAoe:%d,preview:%d},"
+        "nadepred:{enabled:%d,bounces:%d,endMark:%d,lineWidth:%d.%d},"
         "rcs:{enabled:%d,requireAimKey:%d,strength:%d.%02d,fov:%d,sens:%d.%02d},"
         "trig:{"
         "enabled:%d,key:%d,hitbox:%d,tolerance:%d.%d,"
@@ -202,6 +207,10 @@ void pushCurrentState() {
         grenades::g_showEnemyOnly.load() ? 1 : 0,
         grenades::g_showAoe.load() ? 1 : 0,
         grenades::g_preview.load() ? 1 : 0,
+        grenade_prediction::g_enabled.load()     ? 1 : 0,
+        grenade_prediction::g_showBounces.load() ? 1 : 0,
+        grenade_prediction::g_showEndMark.load() ? 1 : 0,
+        npLw / 10, npLw % 10,
         rcs::g_enabled.load() ? 1 : 0,
         rcs::g_requireAimKey.load() ? 1 : 0,
         rstren / 100, rstren % 100,
@@ -470,18 +479,20 @@ bool createWindow() {
     wc.hInstance     = inst;
     wc.hCursor       = LoadCursor(nullptr, IDC_ARROW);
     wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
-    wc.lpszClassName = kWindowClass;
+    const wchar_t* klass = stealth::menuClass();
+    wc.lpszClassName = klass;
     RegisterClassExW(&wc);
 
     const int sw = GetSystemMetrics(SM_CXSCREEN);
     const int sh = GetSystemMetrics(SM_CYSCREEN);
     g_hwnd = CreateWindowExW(
         WS_EX_APPWINDOW | WS_EX_TOPMOST,
-        kWindowClass, kWindowTitle,
+        klass, kWindowTitle,
         WS_POPUP,
         (sw - kWinWidth) / 2, (sh - kWinHeight) / 2,
         kWinWidth, kWinHeight,
         nullptr, nullptr, inst, nullptr);
+    if (g_hwnd) stealth::applyNoCapture(g_hwnd);
     return g_hwnd != nullptr;
 }
 
@@ -611,7 +622,7 @@ void shutdown() {
     if (g_env)     { g_env->Release(); g_env = nullptr; }
     if (g_hwnd)    { DestroyWindow(g_hwnd); g_hwnd = nullptr; }
     if (g_loader)  { FreeLibrary(g_loader); g_loader = nullptr; }
-    UnregisterClassW(kWindowClass, GetModuleHandleW(nullptr));
+    UnregisterClassW(stealth::menuClass(), GetModuleHandleW(nullptr));
     CoUninitialize();
     g_initialized.store(false);
     g_visible.store(false);

@@ -129,7 +129,7 @@ inline std::wstring errorMessage(const Status& st) {
     wchar_t buf[256]{};
     switch (st.code) {
     case StartResult::Ok:             return L"";
-    case StartResult::FileNotFound:   return L"WinNotify.sys no encontrado junto al exe.";
+    case StartResult::FileNotFound:   return L"Driver .sys no encontrado junto al exe.";
     case StartResult::SCMAccess:      swprintf(buf, 256, L"No puedo abrir SCM (err %lu).", st.winError); break;
     case StartResult::CreateFail:     swprintf(buf, 256, L"CreateService fallo (err %lu).", st.winError); break;
     case StartResult::StartFail:

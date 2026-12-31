@@ -7,10 +7,10 @@
 
 #include "../cs2/schema.hpp"
 #include "../cs2/snapshot.hpp"
+#include "../input/mouse_driver.hpp"
 #include "../math/math.hpp"
 #include "../memory/process.hpp"
 #include "../overlay/overlay.hpp"
-#include "../../driver/Driver.h"  // WN_MOUSE_LEFT_DOWN / UP
 
 namespace trigger {
 
@@ -100,7 +100,7 @@ bool onCrosshair(const cs2::snap::Frame& snap) {
 
 void releaseIfNeeded() {
     if (g_state == State::Firing) {
-        memory::g_process.mouseClick(WN_MOUSE_LEFT_UP);
+        memory::g_process.mouseClick(input::mouse::kLeftUp);
     }
     g_state = State::Idle;
 }
@@ -171,7 +171,7 @@ void tick() {
         if (now < g_stateUntil) break;
         // Reaction cumplida. Si el target sigue on-crosshair, click.
         if (onCrosshair(snap)) {
-            memory::g_process.mouseClick(WN_MOUSE_LEFT_DOWN);
+            memory::g_process.mouseClick(input::mouse::kLeftDown);
             g_state      = State::Firing;
             g_stateUntil = now + std::chrono::milliseconds(
                 g_burstMs.load(std::memory_order_relaxed));
@@ -182,7 +182,7 @@ void tick() {
 
     case State::Firing:
         if (now < g_stateUntil) break;
-        memory::g_process.mouseClick(WN_MOUSE_LEFT_UP);
+        memory::g_process.mouseClick(input::mouse::kLeftUp);
         g_state      = State::Cooldown;
         g_stateUntil = now + std::chrono::milliseconds(
             g_cooldownMs.load(std::memory_order_relaxed));

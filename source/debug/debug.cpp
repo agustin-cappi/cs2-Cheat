@@ -20,6 +20,8 @@ Sink  g_sink = Sink::Off;
 FILE* g_outRedir = nullptr;
 FILE* g_errRedir = nullptr;
 
+constexpr wchar_t kSubDir[] = L"CC";
+
 std::wstring exeDirectory() {
     wchar_t buf[MAX_PATH]{};
     GetModuleFileNameW(nullptr, buf, MAX_PATH);
@@ -27,10 +29,31 @@ std::wstring exeDirectory() {
     return std::wstring(buf);
 }
 
-bool hasFlagFile(const std::wstring& dir, const wchar_t* name) {
-    const std::wstring p = dir + L"\\" + name;
-    const DWORD a = GetFileAttributesW(p.c_str());
-    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+// Resuelve %LOCALAPPDATA%\CC\ (crea si falta). Fallback: exeDir.
+std::wstring stateDir() {
+    wchar_t* env = nullptr;
+    size_t len = 0;
+    if (_wdupenv_s(&env, &len, L"LOCALAPPDATA") == 0 && env) {
+        std::wstring base(env);
+        free(env);
+        if (!base.empty()) {
+            std::wstring dir = base + L"\\" + kSubDir;
+            CreateDirectoryW(dir.c_str(), nullptr);
+            return dir;
+        }
+    }
+    return exeDirectory();
+}
+
+// Un flag file es presence-based. Lo buscamos en stateDir primero,
+// despues en exeDir como fallback compatible con el workflow viejo.
+bool hasFlagFile(const std::wstring& /*unused*/, const wchar_t* name) {
+    auto check = [name](const std::wstring& d) {
+        const std::wstring p = d + L"\\" + name;
+        const DWORD a = GetFileAttributesW(p.c_str());
+        return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+    };
+    return check(stateDir()) || check(exeDirectory());
 }
 
 bool cmdHas(const wchar_t* needle) {
@@ -57,14 +80,14 @@ bool openConsoleInternal() {
     freopen_s(&g_errRedir, "CONOUT$", "w", stderr);
     setvbuf(stdout, nullptr, _IONBF, 0);
     setvbuf(stderr, nullptr, _IONBF, 0);
-    SetConsoleTitleW(L"CS2 ESP — Debug Console");
+    SetConsoleTitleW(L"cc — debug");
     SetConsoleOutputCP(CP_UTF8);
     disableCloseButton(GetConsoleWindow());
     return g_outRedir != nullptr;
 }
 
-bool openLogFileInternal(const std::wstring& dir) {
-    const std::wstring path = dir + L"\\cs2_cheat.log";
+bool openLogFileInternal(const std::wstring& /*unused*/) {
+    const std::wstring path = stateDir() + L"\\trace.log";
     // En subsystem WINDOWS sin consola, stdout/stderr no tienen fd backing.
     // AllocConsole + ocultar la ventana le da fds reales a stdout/stderr.
     // Despues sobre-escribimos esos fds con el del archivo.
@@ -107,7 +130,7 @@ void init() {
     if (g_sink != Sink::Off) {
         g_verbose.store(true);
         SYSTEMTIME st; GetLocalTime(&st);
-        std::printf("[debug] CS2 ESP debug sink=%s @ %04u-%02u-%02u %02u:%02u:%02u\n",
+        std::printf("[debug] sink=%s @ %04u-%02u-%02u %02u:%02u:%02u\n",
             g_sink == Sink::Console ? "console" : "logfile",
             st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
         std::fflush(stdout);

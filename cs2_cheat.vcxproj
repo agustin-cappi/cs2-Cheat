@@ -44,7 +44,7 @@
       <PreprocessorDefinitions>WIN32;_DEBUG;CS2_HV_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>$(ProjectDir)libraries\driver_deps;$(ProjectDir)source;$(ProjectDir)driver;$(ProjectDir)cs2dump\output;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)libraries\driver_deps;$(ProjectDir)source;$(ProjectDir)cs2dump\output;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
     </ClCompile>
     <Link>
@@ -62,7 +62,7 @@
       <PreprocessorDefinitions>WIN32;NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>$(ProjectDir)libraries\driver_deps;$(ProjectDir)source;$(ProjectDir)driver;$(ProjectDir)cs2dump\output;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)libraries\driver_deps;$(ProjectDir)source;$(ProjectDir)cs2dump\output;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <Optimization>MaxSpeed</Optimization>
     </ClCompile>
@@ -76,27 +76,66 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="driver\Driver.cpp" />
-    <ClCompile Include="menu\menu.cpp" />
-    <ClCompile Include="source\app\main.cpp" />
+    <ClCompile Include="source\overlay\overlay.cpp" />
+    <ClCompile Include="source\splash\splash.cpp" />
+    <ClCompile Include="source\debug\debug.cpp" />
     <ClCompile Include="source\cs2\snapshot.cpp" />
     <ClCompile Include="source\esp\esp.cpp" />
-    <ClCompile Include="source\overlay\overlay.cpp" />
+    <ClCompile Include="source\radar\radar.cpp" />
+    <ClCompile Include="source\offscreen\offscreen.cpp" />
+    <ClCompile Include="source\rcs\rcs.cpp" />
+    <ClCompile Include="source\raycast\raycast.cpp" />
+    <ClCompile Include="source\grenades\grenades.cpp" />
+    <ClCompile Include="source\grenade_prediction\grenade_prediction.cpp" />
+    <ClCompile Include="source\vischeck\vischeck.cpp" />
+    <ClCompile Include="source\config\config.cpp" />
+    <ClCompile Include="source\aimbot\sigmadrift.cpp" />
+    <ClCompile Include="source\aimbot\aimbot.cpp" />
+    <ClCompile Include="source\trigger\trigger.cpp" />
+    <ClCompile Include="source\menu_ui\menu_ui.cpp" />
+    <ClCompile Include="source\dumper\dumper.cpp" />
+    <ClCompile Include="source\schema_sync\schema_sync.cpp" />
+    <ClCompile Include="source\memory\wm_backend.cpp" />
+    <ClCompile Include="source\input\mouse_driver.cpp" />
+    <ClCompile Include="source\bootstrap\bootstrap.cpp" />
+    <ClCompile Include="source\app\main.cpp" />
+    <ClCompile Include="menu\menu.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="driver\Driver.h" />
     <ClInclude Include="libraries\driver_deps\Lazy.hpp" />
     <ClInclude Include="libraries\driver_deps\hv_debug.h" />
     <ClInclude Include="libraries\driver_deps\sk.hxx" />
     <ClInclude Include="menu\menu.hpp" />
+    <ClInclude Include="source\aimbot\aimbot.hpp" />
+    <ClInclude Include="source\aimbot\sigmadrift.hpp" />
     <ClInclude Include="source\app\input.hpp" />
+    <ClInclude Include="source\bootstrap\bootstrap.hpp" />
+    <ClInclude Include="source\config\config.hpp" />
     <ClInclude Include="source\cs2\entities.hpp" />
     <ClInclude Include="source\cs2\schema.hpp" />
     <ClInclude Include="source\cs2\snapshot.hpp" />
+    <ClInclude Include="source\debug\debug.hpp" />
+    <ClInclude Include="source\driver_loader\loader.hpp" />
+    <ClInclude Include="source\dumper\dumper.hpp" />
     <ClInclude Include="source\esp\esp.hpp" />
+    <ClInclude Include="source\grenade_prediction\grenade_prediction.hpp" />
+    <ClInclude Include="source\grenades\grenades.hpp" />
+    <ClInclude Include="source\input\mouse_driver.hpp" />
     <ClInclude Include="source\math\math.hpp" />
     <ClInclude Include="source\memory\process.hpp" />
+    <ClInclude Include="source\memory\wm_backend.hpp" />
+    <ClInclude Include="source\menu_ui\menu_html.hpp" />
+    <ClInclude Include="source\menu_ui\menu_ui.hpp" />
+    <ClInclude Include="source\offscreen\offscreen.hpp" />
     <ClInclude Include="source\overlay\overlay.hpp" />
+    <ClInclude Include="source\radar\radar.hpp" />
+    <ClInclude Include="source\raycast\raycast.hpp" />
+    <ClInclude Include="source\rcs\rcs.hpp" />
+    <ClInclude Include="source\schema_sync\schema_sync.hpp" />
+    <ClInclude Include="source\splash\splash.hpp" />
+    <ClInclude Include="source\stealth\stealth.hpp" />
+    <ClInclude Include="source\trigger\trigger.hpp" />
+    <ClInclude Include="source\vischeck\vischeck.hpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

@@ -14,10 +14,13 @@
 #include "../aimbot/aimbot.hpp"
 #include "../esp/esp.hpp"
 #include "../grenades/grenades.hpp"
+#include "../grenade_prediction/grenade_prediction.hpp"
 #include "../offscreen/offscreen.hpp"
 #include "../radar/radar.hpp"
 #include "../rcs/rcs.hpp"
 #include "../trigger/trigger.hpp"
+
+#include <sk.hxx>
 
 #pragma comment(lib, "shlwapi")
 
@@ -27,7 +30,8 @@ namespace {
 
 using clock = std::chrono::steady_clock;
 
-constexpr wchar_t kFileName[] = L"cs2_cheat.cfg";
+constexpr wchar_t kFileName[] = L"state.cfg";
+constexpr wchar_t kSubDir[]   = L"CC";
 constexpr auto    kDebounce   = std::chrono::milliseconds(500);
 
 std::atomic<bool>              g_dirty{false};
@@ -36,7 +40,23 @@ std::atomic<clock::time_point> g_dirtySince{};
 // durante la carga marca dirty y re-escribe el archivo inmediatamente.
 bool g_suppressDirty = false;
 
+// Resuelve %LOCALAPPDATA%\CC\ y lo crea si falta. Cualquier error devuelve
+// string vacio y cae al fallback (exeDir) abajo.
+std::wstring appDataDir() {
+    wchar_t* env = nullptr;
+    size_t len = 0;
+    if (_wdupenv_s(&env, &len, L"LOCALAPPDATA") != 0 || !env) return L"";
+    std::wstring base(env);
+    free(env);
+    if (base.empty()) return L"";
+    std::wstring dir = base + L"\\" + kSubDir;
+    CreateDirectoryW(dir.c_str(), nullptr);
+    return dir;
+}
+
 std::wstring configPath() {
+    const std::wstring dir = appDataDir();
+    if (!dir.empty()) return dir + L"\\" + kFileName;
     wchar_t buf[MAX_PATH]{};
     GetModuleFileNameW(nullptr, buf, MAX_PATH);
     PathRemoveFileSpecW(buf);
@@ -55,7 +75,6 @@ std::string_view trim(std::string_view s) {
     return s;
 }
 
-// Lee un float de un string_view sin alocar un std::string (atof pide null-term).
 float toFloat(std::string_view s) {
     char buf[32];
     const std::size_t n = std::min(s.size(), sizeof(buf) - 1);
@@ -71,61 +90,94 @@ int toInt(std::string_view s) {
     return std::atoi(buf);
 }
 
+// Append helpers — construyen "<k>=<v>\n" via snprintf con format generico.
+// El key llega desencriptado del skCrypt(...).decrypt() del call-site, asi
+// solo los formats "%.*s=%d\n" / "%.*s=%.*f\n" quedan en .rdata, que son
+// genericos y no delatan nada.
+int emitInt(char* buf, int cap, int pos, const char* k, int klen, int v) {
+    if (pos >= cap) return pos;
+    const int n = std::snprintf(buf + pos, static_cast<std::size_t>(cap - pos),
+                                "%.*s=%d\n", klen, k, v);
+    return pos + (n > 0 ? n : 0);
+}
+int emitFlt(char* buf, int cap, int pos, const char* k, int klen, float v, int prec) {
+    if (pos >= cap) return pos;
+    const int n = std::snprintf(buf + pos, static_cast<std::size_t>(cap - pos),
+                                "%.*s=%.*f\n", klen, k, prec, v);
+    return pos + (n > 0 ? n : 0);
+}
+
+#define EMIT_INT(K, V)      pos = emitInt(buf, cap, pos, skCrypt(K).decrypt(), (int)sizeof(K) - 1, (V))
+#define EMIT_BOOL(K, V)     EMIT_INT(K, (V) ? 1 : 0)
+#define EMIT_FLT(K, V, P)   pos = emitFlt(buf, cap, pos, skCrypt(K).decrypt(), (int)sizeof(K) - 1, (V), (P))
+
+#define TRY_BOOL(K, DST)    if (key == skCrypt(K).decrypt()) { (DST).store(parseBool(val)); return true; }
+#define TRY_INT(K,  DST)    if (key == skCrypt(K).decrypt()) { (DST).store(toInt(val));    return true; }
+#define TRY_FLT(K,  DST)    if (key == skCrypt(K).decrypt()) { (DST).store(toFloat(val));  return true; }
+
 } // namespace
 
 bool applySet(std::string_view key, std::string_view val) {
     // ESP
-    if      (key == "esp.enabled")   esp::g_enabled.store(parseBool(val));
-    else if (key == "esp.boxes")     esp::g_drawBoxes.store(parseBool(val));
-    else if (key == "esp.hpBar")     esp::g_drawHpBar.store(parseBool(val));
-    else if (key == "esp.name")      esp::g_drawName.store(parseBool(val));
-    else if (key == "esp.snaplines") esp::g_drawSnaplines.store(parseBool(val));
-    else if (key == "esp.bones")     esp::g_drawBones.store(parseBool(val));
-    else if (key == "esp.boneDots")  esp::g_drawBoneDots.store(parseBool(val));
-    else if (key == "esp.teamCheck") esp::g_teamCheck.store(parseBool(val));
+    TRY_BOOL("esp.enabled",   esp::g_enabled);
+    TRY_BOOL("esp.boxes",     esp::g_drawBoxes);
+    TRY_BOOL("esp.hpBar",     esp::g_drawHpBar);
+    TRY_BOOL("esp.name",      esp::g_drawName);
+    TRY_BOOL("esp.snaplines", esp::g_drawSnaplines);
+    TRY_BOOL("esp.bones",     esp::g_drawBones);
+    TRY_BOOL("esp.boneDots",  esp::g_drawBoneDots);
+    TRY_BOOL("esp.teamCheck", esp::g_teamCheck);
     // AIM
-    else if (key == "aim.enabled")   aimbot::g_enabled.store(parseBool(val));
-    else if (key == "aim.hitbox")    aimbot::g_hitbox.store(toInt(val));
-    else if (key == "aim.aimKey")    aimbot::g_aimKey.store(toInt(val));
-    else if (key == "aim.fov")       aimbot::g_fov.store(toFloat(val));
-    else if (key == "aim.speed")     aimbot::g_speed.store(toFloat(val));
-    else if (key == "aim.sens")      aimbot::g_sensitivity.store(toFloat(val));
-    else if (key == "aim.leadMs")    aimbot::g_leadMs.store(toFloat(val));
-    else if (key == "aim.kd")        aimbot::g_kd.store(toFloat(val));
-    else if (key == "aim.visCheck")  aimbot::g_visCheck.store(parseBool(val));
-    else if (key == "aim.boneSmooth") aimbot::g_boneSmooth.store(toFloat(val));
-    else if (key == "aim.pawnOcclusion")    aimbot::g_pawnOcclusion.store(parseBool(val));
-    else if (key == "aim.pawnBlockerRadius") aimbot::g_pawnBlockerRadius.store(toFloat(val));
+    TRY_BOOL("aim.enabled",           aimbot::g_enabled);
+    TRY_INT ("aim.hitbox",            aimbot::g_hitbox);
+    TRY_INT ("aim.aimKey",            aimbot::g_aimKey);
+    TRY_FLT ("aim.fov",               aimbot::g_fov);
+    TRY_FLT ("aim.speed",             aimbot::g_speed);
+    TRY_FLT ("aim.sens",              aimbot::g_sensitivity);
+    TRY_FLT ("aim.leadMs",            aimbot::g_leadMs);
+    TRY_FLT ("aim.kd",                aimbot::g_kd);
+    TRY_BOOL("aim.visCheck",          aimbot::g_visCheck);
+    TRY_FLT ("aim.boneSmooth",        aimbot::g_boneSmooth);
+    TRY_BOOL("aim.pawnOcclusion",     aimbot::g_pawnOcclusion);
+    TRY_FLT ("aim.pawnBlockerRadius", aimbot::g_pawnBlockerRadius);
     // RADAR
-    else if (key == "radar.enabled") radar::g_enabled.store(parseBool(val));
-    else if (key == "radar.rotate")  radar::g_rotate.store(parseBool(val));
-    else if (key == "radar.range")   radar::g_range.store(toFloat(val));
+    TRY_BOOL("radar.enabled", radar::g_enabled);
+    TRY_BOOL("radar.rotate",  radar::g_rotate);
+    TRY_FLT ("radar.range",   radar::g_range);
     // OFF-SCREEN
-    else if (key == "off.enabled")   offscreen::g_enabled.store(parseBool(val));
+    TRY_BOOL("off.enabled",   offscreen::g_enabled);
     // GRENADES
-    else if (key == "nades.enabled")       grenades::g_enabled.store(parseBool(val));
-    else if (key == "nades.enemyOnly")     grenades::g_showEnemyOnly.store(parseBool(val));
-    else if (key == "nades.showAoe")       grenades::g_showAoe.store(parseBool(val));
-    else if (key == "nades.trailLength")   grenades::g_trailLength.store(toInt(val));
-    else if (key == "nades.preview")       grenades::g_preview.store(parseBool(val));
+    TRY_BOOL("nades.enabled",     grenades::g_enabled);
+    TRY_BOOL("nades.enemyOnly",   grenades::g_showEnemyOnly);
+    TRY_BOOL("nades.showAoe",     grenades::g_showAoe);
+    TRY_INT ("nades.trailLength", grenades::g_trailLength);
+    TRY_BOOL("nades.preview",     grenades::g_preview);
+    // GRENADE PREDICTION
+    TRY_BOOL("nadepred.enabled",   grenade_prediction::g_enabled);
+    TRY_BOOL("nadepred.bounces",   grenade_prediction::g_showBounces);
+    TRY_BOOL("nadepred.endMark",   grenade_prediction::g_showEndMark);
+    TRY_FLT ("nadepred.lineWidth", grenade_prediction::g_lineWidth);
     // RCS
-    else if (key == "rcs.enabled")       rcs::g_enabled.store(parseBool(val));
-    else if (key == "rcs.strength")      rcs::g_strength.store(toFloat(val));
-    else if (key == "rcs.fov")           rcs::g_fov.store(toFloat(val));
-    else if (key == "rcs.sens")          rcs::g_sens.store(toFloat(val));
-    else if (key == "rcs.requireAimKey") rcs::g_requireAimKey.store(parseBool(val));
+    TRY_BOOL("rcs.enabled",       rcs::g_enabled);
+    TRY_FLT ("rcs.strength",      rcs::g_strength);
+    TRY_FLT ("rcs.fov",           rcs::g_fov);
+    TRY_FLT ("rcs.sens",          rcs::g_sens);
+    TRY_BOOL("rcs.requireAimKey", rcs::g_requireAimKey);
     // TRIGGER
-    else if (key == "trig.enabled")    trigger::g_enabled.store(parseBool(val));
-    else if (key == "trig.key")        trigger::g_triggerKey.store(toInt(val));
-    else if (key == "trig.hitbox")     trigger::g_hitbox.store(toInt(val));
-    else if (key == "trig.reactionMs") trigger::g_reactionMs.store(toInt(val));
-    else if (key == "trig.burstMs")    trigger::g_burstMs.store(toInt(val));
-    else if (key == "trig.cooldownMs") trigger::g_cooldownMs.store(toInt(val));
-    else if (key == "trig.tolerance")  trigger::g_toleranceP.store(toFloat(val));
-    else if (key == "trig.visCheck")   trigger::g_visCheck.store(parseBool(val));
-    else return false;
-    return true;
+    TRY_BOOL("trig.enabled",    trigger::g_enabled);
+    TRY_INT ("trig.key",        trigger::g_triggerKey);
+    TRY_INT ("trig.hitbox",     trigger::g_hitbox);
+    TRY_INT ("trig.reactionMs", trigger::g_reactionMs);
+    TRY_INT ("trig.burstMs",    trigger::g_burstMs);
+    TRY_INT ("trig.cooldownMs", trigger::g_cooldownMs);
+    TRY_FLT ("trig.tolerance",  trigger::g_toleranceP);
+    TRY_BOOL("trig.visCheck",   trigger::g_visCheck);
+    return false;
 }
+
+#undef TRY_BOOL
+#undef TRY_INT
+#undef TRY_FLT
 
 void markDirty() {
     if (g_suppressDirty) return;
@@ -144,114 +196,78 @@ static void writeToFile(const std::wstring& path) {
     }
 
     char buf[2048];
-    const int n = std::snprintf(buf, sizeof(buf),
-        "# cs2_cheat.cfg - auto-generated, edit at own risk\n"
-        "# esp\n"
-        "esp.enabled=%d\n"
-        "esp.boxes=%d\n"
-        "esp.hpBar=%d\n"
-        "esp.name=%d\n"
-        "esp.snaplines=%d\n"
-        "esp.bones=%d\n"
-        "esp.boneDots=%d\n"
-        "esp.teamCheck=%d\n"
-        "# aim\n"
-        "aim.enabled=%d\n"
-        "aim.hitbox=%d\n"
-        "aim.aimKey=%d\n"
-        "aim.fov=%.2f\n"
-        "aim.speed=%.2f\n"
-        "aim.sens=%.3f\n"
-        "aim.leadMs=%.1f\n"
-        "aim.kd=%.3f\n"
-        "aim.visCheck=%d\n"
-        "aim.boneSmooth=%.2f\n"
-        "aim.pawnOcclusion=%d\n"
-        "aim.pawnBlockerRadius=%.1f\n"
-        "# radar\n"
-        "radar.enabled=%d\n"
-        "radar.rotate=%d\n"
-        "radar.range=%.0f\n"
-        "# off-screen\n"
-        "off.enabled=%d\n"
-        "# grenades\n"
-        "nades.enabled=%d\n"
-        "nades.enemyOnly=%d\n"
-        "nades.showAoe=%d\n"
-        "nades.trailLength=%d\n"
-        "nades.preview=%d\n"
-        "# rcs (recoil control)\n"
-        "rcs.enabled=%d\n"
-        "rcs.strength=%.2f\n"
-        "rcs.fov=%.1f\n"
-        "rcs.sens=%.3f\n"
-        "rcs.requireAimKey=%d\n"
-        "# trigger\n"
-        "trig.enabled=%d\n"
-        "trig.key=%d\n"
-        "trig.hitbox=%d\n"
-        "trig.reactionMs=%d\n"
-        "trig.burstMs=%d\n"
-        "trig.cooldownMs=%d\n"
-        "trig.tolerance=%.1f\n"
-        "trig.visCheck=%d\n",
-        esp::g_enabled.load()       ? 1 : 0,
-        esp::g_drawBoxes.load()     ? 1 : 0,
-        esp::g_drawHpBar.load()     ? 1 : 0,
-        esp::g_drawName.load()      ? 1 : 0,
-        esp::g_drawSnaplines.load() ? 1 : 0,
-        esp::g_drawBones.load()     ? 1 : 0,
-        esp::g_drawBoneDots.load()  ? 1 : 0,
-        esp::g_teamCheck.load()     ? 1 : 0,
-        aimbot::g_enabled.load()    ? 1 : 0,
-        aimbot::g_hitbox.load(),
-        aimbot::g_aimKey.load(),
-        aimbot::g_fov.load(),
-        aimbot::g_speed.load(),
-        aimbot::g_sensitivity.load(),
-        aimbot::g_leadMs.load(),
-        aimbot::g_kd.load(),
-        aimbot::g_visCheck.load()   ? 1 : 0,
-        aimbot::g_boneSmooth.load(),
-        aimbot::g_pawnOcclusion.load() ? 1 : 0,
-        aimbot::g_pawnBlockerRadius.load(),
-        radar::g_enabled.load()     ? 1 : 0,
-        radar::g_rotate.load()      ? 1 : 0,
-        radar::g_range.load(),
-        offscreen::g_enabled.load() ? 1 : 0,
-        grenades::g_enabled.load()       ? 1 : 0,
-        grenades::g_showEnemyOnly.load() ? 1 : 0,
-        grenades::g_showAoe.load()       ? 1 : 0,
-        grenades::g_trailLength.load(),
-        grenades::g_preview.load()       ? 1 : 0,
-        rcs::g_enabled.load()       ? 1 : 0,
-        rcs::g_strength.load(),
-        rcs::g_fov.load(),
-        rcs::g_sens.load(),
-        rcs::g_requireAimKey.load() ? 1 : 0,
-        trigger::g_enabled.load()   ? 1 : 0,
-        trigger::g_triggerKey.load(),
-        trigger::g_hitbox.load(),
-        trigger::g_reactionMs.load(),
-        trigger::g_burstMs.load(),
-        trigger::g_cooldownMs.load(),
-        trigger::g_toleranceP.load(),
-        trigger::g_visCheck.load()  ? 1 : 0
-    );
+    const int cap = static_cast<int>(sizeof(buf));
+    int pos = 0;
+
+    EMIT_BOOL("esp.enabled",   esp::g_enabled.load());
+    EMIT_BOOL("esp.boxes",     esp::g_drawBoxes.load());
+    EMIT_BOOL("esp.hpBar",     esp::g_drawHpBar.load());
+    EMIT_BOOL("esp.name",      esp::g_drawName.load());
+    EMIT_BOOL("esp.snaplines", esp::g_drawSnaplines.load());
+    EMIT_BOOL("esp.bones",     esp::g_drawBones.load());
+    EMIT_BOOL("esp.boneDots",  esp::g_drawBoneDots.load());
+    EMIT_BOOL("esp.teamCheck", esp::g_teamCheck.load());
+
+    EMIT_BOOL("aim.enabled",           aimbot::g_enabled.load());
+    EMIT_INT ("aim.hitbox",            aimbot::g_hitbox.load());
+    EMIT_INT ("aim.aimKey",            aimbot::g_aimKey.load());
+    EMIT_FLT ("aim.fov",               aimbot::g_fov.load(), 2);
+    EMIT_FLT ("aim.speed",             aimbot::g_speed.load(), 2);
+    EMIT_FLT ("aim.sens",              aimbot::g_sensitivity.load(), 3);
+    EMIT_FLT ("aim.leadMs",            aimbot::g_leadMs.load(), 1);
+    EMIT_FLT ("aim.kd",                aimbot::g_kd.load(), 3);
+    EMIT_BOOL("aim.visCheck",          aimbot::g_visCheck.load());
+    EMIT_FLT ("aim.boneSmooth",        aimbot::g_boneSmooth.load(), 2);
+    EMIT_BOOL("aim.pawnOcclusion",     aimbot::g_pawnOcclusion.load());
+    EMIT_FLT ("aim.pawnBlockerRadius", aimbot::g_pawnBlockerRadius.load(), 1);
+
+    EMIT_BOOL("radar.enabled", radar::g_enabled.load());
+    EMIT_BOOL("radar.rotate",  radar::g_rotate.load());
+    EMIT_FLT ("radar.range",   radar::g_range.load(), 0);
+
+    EMIT_BOOL("off.enabled",   offscreen::g_enabled.load());
+
+    EMIT_BOOL("nades.enabled",     grenades::g_enabled.load());
+    EMIT_BOOL("nades.enemyOnly",   grenades::g_showEnemyOnly.load());
+    EMIT_BOOL("nades.showAoe",     grenades::g_showAoe.load());
+    EMIT_INT ("nades.trailLength", grenades::g_trailLength.load());
+    EMIT_BOOL("nades.preview",     grenades::g_preview.load());
+
+    EMIT_BOOL("nadepred.enabled",   grenade_prediction::g_enabled.load());
+    EMIT_BOOL("nadepred.bounces",   grenade_prediction::g_showBounces.load());
+    EMIT_BOOL("nadepred.endMark",   grenade_prediction::g_showEndMark.load());
+    EMIT_FLT ("nadepred.lineWidth", grenade_prediction::g_lineWidth.load(), 1);
+
+    EMIT_BOOL("rcs.enabled",       rcs::g_enabled.load());
+    EMIT_FLT ("rcs.strength",      rcs::g_strength.load(), 2);
+    EMIT_FLT ("rcs.fov",           rcs::g_fov.load(), 1);
+    EMIT_FLT ("rcs.sens",          rcs::g_sens.load(), 3);
+    EMIT_BOOL("rcs.requireAimKey", rcs::g_requireAimKey.load());
+
+    EMIT_BOOL("trig.enabled",    trigger::g_enabled.load());
+    EMIT_INT ("trig.key",        trigger::g_triggerKey.load());
+    EMIT_INT ("trig.hitbox",     trigger::g_hitbox.load());
+    EMIT_INT ("trig.reactionMs", trigger::g_reactionMs.load());
+    EMIT_INT ("trig.burstMs",    trigger::g_burstMs.load());
+    EMIT_INT ("trig.cooldownMs", trigger::g_cooldownMs.load());
+    EMIT_FLT ("trig.tolerance",  trigger::g_toleranceP.load(), 1);
+    EMIT_BOOL("trig.visCheck",   trigger::g_visCheck.load());
 
     DWORD written = 0;
-    WriteFile(h, buf, static_cast<DWORD>(n), &written, nullptr);
+    WriteFile(h, buf, static_cast<DWORD>(pos), &written, nullptr);
     CloseHandle(h);
 
-    // Rename atomico: MoveFileExW con MOVEFILE_REPLACE_EXISTING — mas robusto
-    // que delete+rename contra crashes mid-swap.
     if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
         std::printf("[config] rename FAIL err=%lu\n", GetLastError());
         DeleteFileW(tmp.c_str());
         return;
     }
-    std::printf("[config] saved (%d bytes)\n", n);
+    std::printf("[config] saved (%d bytes)\n", pos);
 }
+
+#undef EMIT_INT
+#undef EMIT_BOOL
+#undef EMIT_FLT
 
 void saveNow() {
     writeToFile(configPath());

@@ -462,6 +462,39 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
               <div class="tgl" data-key="nades.preview"></div>
             </div>
           </div>
+
+          <div class="panel">
+            <div class="panel-label">// GRENADE PREDICTION (LOCAL)</div>
+            <div class="row">
+              <div class="label-wrap">
+                <span class="label">Predicted Trajectory</span>
+                <span class="hint">Shows YOUR throw path with bounces + detonation marker. Needs vischeck backend for bounces.</span>
+              </div>
+              <div class="tgl" data-key="nadepred.enabled"></div>
+            </div>
+            <div class="row">
+              <div class="label-wrap">
+                <span class="label">Bounce Markers</span>
+                <span class="hint">Orange squares at each wall/floor bounce point</span>
+              </div>
+              <div class="tgl" data-key="nadepred.bounces"></div>
+            </div>
+            <div class="row">
+              <div class="label-wrap">
+                <span class="label">Detonation Marker</span>
+                <span class="hint">Red square at final impact / fuse point</span>
+              </div>
+              <div class="tgl" data-key="nadepred.endMark"></div>
+            </div>
+            <div class="slider-row">
+              <div class="label-wrap">
+                <span class="label">Line Width</span>
+                <span class="hint">Trajectory line thickness in px</span>
+              </div>
+              <input type="range" min="1" max="5" step="0.5" data-key="nadepred.lineWidth">
+              <span class="val" data-val-for="nadepred.lineWidth">2.0</span>
+            </div>
+          </div>
         </section>
 
         <!-- AIMBOT PAGE -->
@@ -1023,6 +1056,9 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
       "nades.enemyOnly": st.nades && st.nades.enemyOnly,
       "nades.showAoe":   st.nades && st.nades.showAoe,
       "nades.preview":   st.nades && st.nades.preview,
+      "nadepred.enabled": st.nadepred && st.nadepred.enabled,
+      "nadepred.bounces": st.nadepred && st.nadepred.bounces,
+      "nadepred.endMark": st.nadepred && st.nadepred.endMark,
       "rcs.enabled":    st.rcs && st.rcs.enabled,
       "rcs.requireAimKey": st.rcs && st.rcs.requireAimKey,
       "trig.enabled":   st.trig && st.trig.enabled,
@@ -1063,6 +1099,7 @@ inline constexpr char kMenuHtml[] = R"HTMLDOC(<!DOCTYPE html>
       "aim.boneSmooth":   st.aim && st.aim.boneSmooth,
       "aim.pawnBlockerRadius": st.aim && st.aim.pawnBlockerRadius,
       "radar.range":      st.radar && st.radar.range,
+      "nadepred.lineWidth": st.nadepred && st.nadepred.lineWidth,
       "rcs.strength":     st.rcs && st.rcs.strength,
       "rcs.fov":          st.rcs && st.rcs.fov,
       "rcs.sens":         st.rcs && st.rcs.sens,

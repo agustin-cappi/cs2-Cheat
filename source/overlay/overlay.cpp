@@ -9,6 +9,8 @@
 #include <d2d1.h>
 #include <dwrite.h>
 
+#include "../stealth/stealth.hpp"
+
 #pragma comment(lib, "winmm.lib")
 #pragma comment(lib, "d2d1.lib")
 #pragma comment(lib, "dwrite.lib")
@@ -54,8 +56,9 @@ HWND findWindowByPid(DWORD pid) {
 Overlay g_overlay;
 Metrics g_metrics;
 
-static constexpr wchar_t kClassName[]  = L"cs2_overlay_wnd";
-static constexpr wchar_t kWindowName[] = L"cs2_overlay";
+// kClassName viene de stealth::overlayClass() — randomizado por run, no vive
+// en .rdata. Title vacio: no hay nada que un GetWindowText pueda matchear.
+static constexpr wchar_t kWindowName[] = L"";
 
 static std::atomic<int> g_interactiveX{ 0 };
 static std::atomic<int> g_interactiveY{ 0 };
@@ -226,14 +229,15 @@ void Overlay::threadMain() {
     wc.hInstance     = inst;
     wc.hCursor       = LoadCursor(nullptr, IDC_ARROW);
     wc.hbrBackground = nullptr;
-    wc.lpszClassName = kClassName;
+    const wchar_t* className = stealth::overlayClass();
+    wc.lpszClassName = className;
     RegisterClassExW(&wc);
 
     // Layered window — DWM-independent path via UpdateLayeredWindow. Pixels
     // vienen de un DIB BGRA premultiplicado, renderizado por D2D1 DC RT.
     hwnd_ = CreateWindowExW(
         WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
-        kClassName, kWindowName,
+        className, kWindowName,
         WS_POPUP,
         0, 0, 100, 100,
         nullptr, nullptr, inst, nullptr);
@@ -241,6 +245,11 @@ void Overlay::threadMain() {
         std::printf("[overlay] CreateWindowExW FAIL err=%lu\n", GetLastError());
         running_ = false; return;
     }
+
+    // Excluimos el overlay de screenshots de terceros (BitBlt/DWM/PrintWindow).
+    // No afecta la composicion local — vos lo seguis viendo, el AC o un
+    // screenshot de admin FACEIT no.
+    stealth::applyNoCapture(hwnd_);
 
     // Layered windows requieren ShowWindow explicito — UpdateLayeredWindow
     // actualiza el contenido pero NO toca el estado de visibility.
@@ -490,7 +499,7 @@ void Overlay::threadMain() {
     if (d2dFactory)  d2dFactory->Release();
 
     DestroyWindow(hwnd_);
-    UnregisterClassW(kClassName, inst);
+    UnregisterClassW(stealth::overlayClass(), inst);
     timeEndPeriod(1);
 }
 

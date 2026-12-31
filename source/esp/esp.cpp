@@ -52,7 +52,7 @@ void paintHeartbeat(const overlay::Context& ctx, const cs2::snap::Frame& snap) {
 
     char buf[320];
     std::snprintf(buf, sizeof(buf),
-                   "CS2 ESP | players %zu | enemies %u | bones %u/%zu   ::  AIM %s | key %s | hbx %s",
+                   "players %zu | enemies %u | bones %u/%zu   ::  AIM %s | key %s | hbx %s",
                    snap.players.size(), snap.enemies, bonesOk, snap.players.size(),
                    aimbot::g_enabled.load() ? "ON" : "off",
                    aimbot::aimKeyName(),

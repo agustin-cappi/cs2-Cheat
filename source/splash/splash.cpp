@@ -6,6 +6,7 @@
 #include <dwrite.h>
 
 #include "../debug/debug.hpp"
+#include "../stealth/stealth.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -23,7 +24,7 @@ namespace {
 
 constexpr int kW = 440;
 constexpr int kH = 180;
-constexpr wchar_t kClass[] = L"cs2_splash_wnd";
+// kClass viene de stealth::splashClass() — randomizado por run.
 
 std::mutex           g_textMtx;
 std::wstring         g_status  = L"Iniciando...";
@@ -199,14 +200,15 @@ void threadMain() {
     wc.hInstance = inst;
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
-    wc.lpszClassName = kClass;
+    const wchar_t* klass = stealth::splashClass();
+    wc.lpszClassName = klass;
     RegisterClassExW(&wc);
 
     const int sw = GetSystemMetrics(SM_CXSCREEN);
     const int sh = GetSystemMetrics(SM_CYSCREEN);
     HWND hwnd = CreateWindowExW(
         WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
-        kClass, L"CS2 ESP",
+        klass, L"",
         WS_POPUP,
         (sw - kW) / 2, (sh - kH) / 2, kW, kH,
         nullptr, nullptr, inst, nullptr);
@@ -214,6 +216,7 @@ void threadMain() {
 
     g_hwnd.store(hwnd);
     initD2D(hwnd);
+    stealth::applyNoCapture(hwnd);
     ShowWindow(hwnd, SW_SHOW);
 
     using clock = std::chrono::steady_clock;
@@ -245,7 +248,7 @@ void threadMain() {
 
     HWND h = g_hwnd.exchange(nullptr);
     if (h) DestroyWindow(h);
-    UnregisterClassW(kClass, inst);
+    UnregisterClassW(stealth::splashClass(), inst);
 }
 
 } // namespace

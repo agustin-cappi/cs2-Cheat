@@ -4,88 +4,86 @@
 #include <cstring>
 #include <string>
 
-#include "../../driver/Driver.h"
+#include <windows.h>
+#include <TlHelp32.h>
+
+#include "../input/mouse_driver.hpp"
+#include "wm_backend.hpp"
+
+// Fachada que delega a wm::Backend (memoria, via driver.sys / WmPort) + a
+// input::mouse (injection, via zhang-wei.sys). El resto del cheat consume
+// esta clase y es agnostico al driver de abajo.
 
 namespace memory {
 
+// Helper user-mode para descubrir el PID por nombre de proceso. Toolhelp32
+// es user-mode puro, no deja rastros kernel.
+inline DWORD findProcess(const wchar_t* exeName) {
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return 0;
+    PROCESSENTRY32W pe{};
+    pe.dwSize = sizeof(pe);
+    DWORD pid = 0;
+    if (Process32FirstW(snap, &pe)) {
+        do {
+            if (_wcsicmp(pe.szExeFile, exeName) == 0) {
+                pid = pe.th32ProcessID;
+                break;
+            }
+        } while (Process32NextW(snap, &pe));
+    }
+    CloseHandle(snap);
+    return pid;
+}
+
 class Process {
 public:
-    bool init() { return km::init(); }
+    bool init() { return wm::instance().init(); }
 
     bool attach(const wchar_t* name) {
-        INT32 pid = km::find_process(name);
+        const DWORD pid = findProcess(name);
         if (!pid) return false;
-        km::attach_to_process(static_cast<DWORD>(pid));
-        return km::cr3_context != 0 && km::base != 0;
+        return wm::instance().attach(pid);
     }
 
-    bool attached() const { return km::process_id != 0 && km::cr3_context != 0; }
+    void close() {
+        wm::instance().close();
+    }
 
-    std::uint64_t base()   const { return km::base; }
-    std::uint64_t pid()    const { return km::process_id; }
-    std::uint64_t cr3()    const { return km::cr3_context; }
+    bool attached()           const { return wm::instance().attached(); }
+    std::uint64_t base()      const { return wm::instance().base(); }
+    std::uint64_t pid()       const { return wm::instance().pid(); }
+    std::uint64_t cr3()       const { return wm::instance().cr3(); }
 
     template <typename T>
-    T read(std::uint64_t addr) const { return km::RPM<T>(addr); }
+    T read(std::uint64_t addr) const { return wm::instance().readValue<T>(addr); }
 
     template <typename T>
     bool readArray(std::uint64_t addr, T* out, std::size_t count) const {
-        km::RPMARRAY<T>(addr, out, count);
-        return true;
+        return wm::instance().readArray<T>(addr, out, count);
     }
 
     bool readBytes(std::uint64_t addr, void* out, std::size_t size) const {
-        km::RPMRAW(addr, reinterpret_cast<std::uintptr_t>(out), size);
-        return true;
+        return wm::instance().readBytes(addr, out, size);
     }
 
     template <typename T>
     bool write(std::uint64_t addr, const T& value) const {
-        km::WPM<T>(addr, value);
-        return true;
+        return wm::instance().writeValue<T>(addr, value);
     }
 
     bool moveMouse(std::int32_t dx, std::int32_t dy) const {
-        km::Move_mouse(dx, dy);
-        return true;
+        return input::mouse::move(dx, dy);
     }
 
-    bool mouseClick(std::uint32_t flags, std::uint32_t data = 0) const {
-        km::mouse_click(static_cast<std::int16_t>(flags), static_cast<std::int16_t>(data));
-        return true;
+    bool mouseClick(std::uint32_t flags, std::uint32_t /*data*/ = 0) const {
+        return input::mouse::click(static_cast<std::uint16_t>(flags));
     }
 
-    // PEB walker — busca la base de un modulo usermode por nombre. km::base
-    // es la base del EXE principal, inutil para offsets rel-to-DLL (ej.
-    // client.dll en CS2). Offsets PEB_LDR_DATA / LDR_DATA_TABLE_ENTRY son
-    // los estandar de Windows x64, estables desde Vista.
+    // Resuelve base de un modulo usermode por nombre. El PEB walker vive
+    // dentro del WmPort backend. nullptr → base del exe principal.
     std::uint64_t moduleBase(const wchar_t* targetName) const {
-        const std::uint64_t peb = wn::get_peb(static_cast<std::uint32_t>(km::process_id));
-        if (!peb) return 0;
-
-        const std::uint64_t ldr = read<std::uint64_t>(peb + 0x18);
-        if (!ldr) return 0;
-
-        const std::uint64_t listHead = ldr + 0x10;  // InLoadOrderModuleList
-        std::uint64_t cur = read<std::uint64_t>(listHead);
-
-        for (int i = 0; i < 256 && cur && cur != listHead; ++i) {
-            const std::uint64_t dllBase = read<std::uint64_t>(cur + 0x30);
-            const std::uint16_t nameLen = read<std::uint16_t>(cur + 0x58);
-            const std::uint64_t namePtr = read<std::uint64_t>(cur + 0x60);
-
-            if (dllBase && namePtr && nameLen > 0 && nameLen < 512) {
-                wchar_t name[256]{};
-                const std::size_t copy =
-                    std::min<std::size_t>(nameLen, sizeof(name) - sizeof(wchar_t));
-                readBytes(namePtr, name, copy);
-                name[copy / sizeof(wchar_t)] = L'\0';
-                if (_wcsicmp(name, targetName) == 0) return dllBase;
-            }
-
-            cur = read<std::uint64_t>(cur);  // Flink → next LDR entry
-        }
-        return 0;
+        return wm::instance().moduleBase(targetName);
     }
 };
 

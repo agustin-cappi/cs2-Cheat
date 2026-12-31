@@ -10,7 +10,7 @@ $root    = Split-Path -Parent $MyInvocation.MyCommand.Path
 $gxx     = "C:\msys64\ucrt64\bin\g++.exe"
 $windres = "C:\msys64\ucrt64\bin\windres.exe"
 $outDir  = Join-Path $root "build\$Config"
-$exePath = Join-Path $outDir "cs2_cheat.exe"
+$exePath = Join-Path $outDir "cc_cs2.exe"
 $rcPath  = Join-Path $root  "resources\cs2.rc"
 $rcObj   = Join-Path $outDir "cs2_resources.o"
 
@@ -29,7 +29,6 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "windres fallo" }
 
     $sources = @(
-        "driver\Driver.cpp",
         "source\overlay\overlay.cpp",
         "source\splash\splash.cpp",
         "source\debug\debug.cpp",
@@ -40,11 +39,18 @@ try {
         "source\rcs\rcs.cpp",
         "source\raycast\raycast.cpp",
         "source\grenades\grenades.cpp",
+        "source\grenade_prediction\grenade_prediction.cpp",
+        "source\vischeck\vischeck.cpp",
         "source\config\config.cpp",
         "source\aimbot\sigmadrift.cpp",
         "source\aimbot\aimbot.cpp",
         "source\trigger\trigger.cpp",
         "source\menu_ui\menu_ui.cpp",
+        "source\dumper\dumper.cpp",
+        "source\schema_sync\schema_sync.cpp",
+        "source\memory\wm_backend.cpp",
+        "source\input\mouse_driver.cpp",
+        "source\bootstrap\bootstrap.cpp",
         "source\app\main.cpp",
         "menu\menu.cpp"
     ) | ForEach-Object { Join-Path $root $_ }
@@ -53,7 +59,6 @@ try {
         (Join-Path $root "libraries\driver_deps"),
         (Join-Path $root "libraries\webview2\include"),
         (Join-Path $root "source"),
-        (Join-Path $root "driver"),
         (Join-Path $root "cs2dump\output")
     ) | ForEach-Object { "-I$_" }
 
@@ -105,10 +110,39 @@ try {
 
     Write-Host "[build] OK - $exePath" -ForegroundColor Green
 
-    $sys = Join-Path $root "driver\WinNotify.sys"
-    if (Test-Path $sys) {
-        Copy-Item $sys $outDir -Force
-        Write-Host "[build] WinNotify.sys copiado al outDir" -ForegroundColor DarkGray
+    # Deploy al outDir/assets. Un .sys ya cargado en kernel queda locked ->
+    # skip con warning. Los .bat quedan en el repo para dev fallback pero NO
+    # se copian al outDir: el bootstrap del cheat replica todo lo que hacian.
+    $assetsDir = Join-Path $outDir "assets"
+    New-Item -ItemType Directory -Force -Path $assetsDir | Out-Null
+
+    $toDeploy = @(
+        @("driver_bin\zhang-wei.sys", "assets\in.bin"),
+        @("driver_bin\driver.sys",    "assets\mr.bin"),
+        @("driver_bin\kd2.exe",       "assets\kd2.exe"),
+        @("driver_bin\kd2.cfg",       "assets\kd2.cfg")
+    )
+    foreach ($entry in $toDeploy) {
+        $src = Join-Path $root $entry[0]
+        $relDst = $entry[1]
+        if (-not (Test-Path $src)) {
+            Write-Host "[build] WARN: falta $src" -ForegroundColor Yellow
+            continue
+        }
+        $dst = Join-Path $outDir $relDst
+        $srcLen = (Get-Item $src).Length
+        $dstLen = -1
+        if (Test-Path $dst) { $dstLen = (Get-Item $dst).Length }
+        if ($srcLen -eq $dstLen) {
+            Write-Host "[build] $relDst sin cambios, skip" -ForegroundColor DarkGray
+            continue
+        }
+        Copy-Item $src $dst -Force -ErrorAction Ignore
+        if (Test-Path $dst) {
+            Write-Host "[build] $relDst copiado" -ForegroundColor DarkGray
+        } else {
+            Write-Host "[build] $relDst en uso (driver cargado?), skip" -ForegroundColor Yellow
+        }
     }
 
     exit 0
