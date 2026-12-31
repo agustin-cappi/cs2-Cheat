@@ -39,6 +39,30 @@ inline Status ensureRunning(const wchar_t* svcName, const wchar_t* sysPath) {
     // el driver vive en kernel memory y responde a IOCTLs. Caso tipico post
     // antivirus-ate-the-file sin reboot.
     if (svc) {
+        // Antes de nada, chequeamos que el ImagePath registrado matchee con
+        // el que queremos. Si no, lo actualizamos — sin esto, un rename del
+        // .sys (p.ej. zhang-wei.sys -> assets\in.bin) deja el service viejo
+        // apuntando al path que ya no existe y StartServiceW falla con
+        // ERROR_FILE_NOT_FOUND al proximo cold-start. ChangeServiceConfigW
+        // muta solo la config del SCM: no reinicia el driver si esta vivo.
+        BYTE cfgBuf[2048];
+        DWORD cfgNeeded = 0;
+        auto* cfg = reinterpret_cast<LPQUERY_SERVICE_CONFIGW>(cfgBuf);
+        if (hasSys &&
+            QueryServiceConfigW(svc, cfg, sizeof(cfgBuf), &cfgNeeded) &&
+            cfg->lpBinaryPathName) {
+            wchar_t curReg[MAX_PATH]{};
+            wchar_t curWant[MAX_PATH]{};
+            if (GetFullPathNameW(cfg->lpBinaryPathName, MAX_PATH, curReg, nullptr) &&
+                GetFullPathNameW(sysPath, MAX_PATH, curWant, nullptr) &&
+                CompareStringOrdinal(curReg, -1, curWant, -1, TRUE) != CSTR_EQUAL) {
+                ChangeServiceConfigW(svc,
+                    SERVICE_NO_CHANGE, SERVICE_NO_CHANGE, SERVICE_NO_CHANGE,
+                    sysPath,
+                    nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+            }
+        }
+
         SERVICE_STATUS_PROCESS probe{};
         DWORD probeBytes = 0;
         if (QueryServiceStatusEx(svc, SC_STATUS_PROCESS_INFO,
